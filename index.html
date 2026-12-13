@@ -1,0 +1,2793 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CASE 04 — 現代ビル×ソロ探索×デッキ構築DRPG プロトタイプ</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #07090d; color: #e2e8f0;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+    }
+    button { font-family: inherit; cursor: pointer; }
+    p, h1, h2, h3, ul { margin: 0; }
+    #gameRoot {
+      position: relative; width: 100vw; height: 100vh;
+      overflow: hidden; background: #07090d; outline: none;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    #glCanvas { display: block; width: 100%; height: 100%; cursor: grab; }
+    #glCanvas:active { cursor: grabbing; }
+    .scanline {
+      background: repeating-linear-gradient(0deg, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px, rgba(0,0,0,0.13) 3px);
+      pointer-events: none;
+    }
+    .vignette {
+      background: radial-gradient(circle at center, transparent 48%, rgba(3,5,8,0.78) 100%);
+      pointer-events: none;
+    }
+    .hud-glass {
+      background: rgba(11, 15, 22, 0.88);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    .btn-tac {
+      background: rgba(20, 26, 36, 0.94);
+      border: 1px solid rgba(148, 163, 184, 0.30);
+      color: #e2e8f0;
+      border-radius: 5px;
+      transition: background 0.12s, border-color 0.12s, transform 0.08s;
+    }
+    .btn-tac:hover:not(:disabled) {
+      background: rgba(38, 48, 66, 0.98);
+      border-color: rgba(226, 232, 240, 0.6);
+    }
+    .btn-tac:active:not(:disabled) { transform: translateY(1px); }
+    .btn-tac:disabled { opacity: 0.36; cursor: not-allowed; }
+    .btn-tac.active-on { background: rgba(234,179,8,0.22); border-color: rgba(234,179,8,0.75); color: #fef08a; }
+    .btn-tac.active-green { background: rgba(34,197,94,0.22); border-color: rgba(34,197,94,0.75); color: #bbf7d0; }
+    .btn-tac.active-sky { background: rgba(14,165,233,0.22); border-color: rgba(56,189,248,0.75); color: #bae6fd; }
+    .keycap {
+      display: inline-block; padding: 1px 5px; font-size: 10px;
+      border: 1px solid rgba(148,163,184,0.42); border-radius: 3px;
+      background: rgba(15,23,42,0.9); color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    @keyframes pulseSoft { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+    .pulse-soft { animation: pulseSoft 1.6s ease-in-out infinite; }
+    @keyframes shake {
+      0%, 100% { transform: translate(0,0); }
+      20% { transform: translate(-6px,3px); }
+      40% { transform: translate(6px,-4px); }
+      60% { transform: translate(-4px,-2px); }
+      80% { transform: translate(4px,2px); }
+    }
+    .screen-shake { animation: shake 0.28s ease-out; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15,23,42,0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.5); border-radius: 3px; }
+
+    /* Layout Helpers */
+    .hidden { display: none !important; }
+    .abs-fill { position: absolute; inset: 0; }
+    .flex { display: flex; }
+    .flex-col { flex-direction: column; }
+    .flex-wrap { flex-wrap: wrap; }
+    .items-center { align-items: center; }
+    .justify-between { justify-content: space-between; }
+    .justify-center { justify-content: center; }
+    .grid { display: grid; }
+    .pointer-none { pointer-events: none; }
+    .pointer-auto { pointer-events: auto; }
+
+    /* Slay the Spire Tactile Card Component */
+    .game-card {
+      position: relative;
+      width: 126px;
+      min-height: 158px;
+      border-radius: 8px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: left;
+      background: linear-gradient(165deg, #1b2230 0%, #10151f 100%);
+      border: 1.5px solid #475569;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.55);
+      transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s;
+      color: #f1f5f9;
+      flex-shrink: 0;
+    }
+    .game-card.type-attack { border-color: rgba(248,113,113,0.68); background: linear-gradient(165deg, #2b181d 0%, #141118 100%); }
+    .game-card.type-skill { border-color: rgba(56,189,248,0.68); background: linear-gradient(165deg, #162536 0%, #0f151f 100%); }
+    .game-card.type-power { border-color: rgba(52,211,153,0.72); background: linear-gradient(165deg, #132c24 0%, #0e1715 100%); }
+    .game-card.type-curse { border-color: rgba(153,27,27,0.85); background: linear-gradient(165deg, #270e12 0%, #12080a 100%); }
+    .game-card.playable:hover {
+      transform: translateY(-14px) scale(1.04);
+      border-color: #fde047;
+      box-shadow: 0 14px 28px rgba(0,0,0,0.75), 0 0 12px rgba(250,204,21,0.3);
+      z-index: 20;
+    }
+    .game-card.unplayable { opacity: 0.45; cursor: not-allowed; }
+    .card-cost {
+      position: absolute; top: -7px; left: -7px;
+      width: 24px; height: 24px; border-radius: 999px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 12px;
+      background: #0f172a; border: 2px solid #fbbf24; color: #fde047;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+    }
+    .card-cost.cost-x { border-color: #64748b; color: #94a3b8; }
+    .card-key {
+      position: absolute; top: 5px; right: 6px;
+      font-size: 9px; color: #94a3b8; opacity: 0.85;
+    }
+    .card-type-pill {
+      font-size: 9px; letter-spacing: 0.08em; font-weight: 700;
+      padding: 1px 5px; border-radius: 3px; display: inline-block; margin-bottom: 4px;
+    }
+    .type-attack .card-type-pill { background: rgba(239,68,68,0.22); color: #fca5a5; }
+    .type-skill .card-type-pill { background: rgba(14,165,233,0.22); color: #7dd3fc; }
+    .type-power .card-type-pill { background: rgba(16,185,129,0.22); color: #6ee7b7; }
+    .type-curse .card-type-pill { background: rgba(127,29,29,0.45); color: #fecaca; }
+    .card-title { font-size: 12px; font-weight: 700; line-height: 1.25; color: #f8fafc; margin-bottom: 5px; }
+    .card-desc { font-size: 10.5px; line-height: 1.42; color: #cbd5e1; }
+    .card-tag { font-size: 9.5px; color: #fcd34d; margin-top: 4px; font-weight: 600; }
+
+    /* Floating Swipe Cursor (Mobile Virtual Stick / Swipe Pad) */
+    #glCanvas { touch-action: none; }
+    #gameRoot { height: 100vh; height: 100dvh; }
+    #swipeCursor {
+      position: absolute;
+      width: 120px; height: 120px;
+      margin-left: -60px; margin-top: -60px;
+      border-radius: 999px;
+      background: rgba(11, 16, 24, 0.48);
+      border: 1.5px solid rgba(148, 163, 184, 0.45);
+      box-shadow: 0 0 24px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+      z-index: 25;
+      opacity: 0;
+      transform: scale(0.86);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+    #swipeCursor.active { opacity: 1; transform: scale(1); }
+    .sc-dir {
+      position: absolute; font-size: 13px; font-weight: 800; color: rgba(148, 163, 184, 0.55);
+      transition: color 0.08s, transform 0.08s;
+    }
+    .sc-dir.lit { color: #34d399; text-shadow: 0 0 10px rgba(52, 211, 153, 0.85); transform: scale(1.22); }
+    .sc-up { top: 7px; left: 50%; transform: translateX(-50%); }
+    .sc-up.lit { transform: translateX(-50%) scale(1.25); }
+    .sc-down { bottom: 7px; left: 50%; transform: translateX(-50%); }
+    .sc-down.lit { transform: translateX(-50%) scale(1.25); }
+    .sc-left { left: 9px; top: 50%; transform: translateY(-50%); }
+    .sc-left.lit { transform: translateY(-50%) scale(1.25); }
+    .sc-right { right: 9px; top: 50%; transform: translateY(-50%); }
+    .sc-right.lit { transform: translateY(-50%) scale(1.25); }
+    #swipeKnob {
+      position: absolute; left: 50%; top: 50%;
+      width: 40px; height: 40px; margin-left: -20px; margin-top: -20px;
+      border-radius: 999px;
+      background: radial-gradient(circle at 35% 35%, rgba(226, 232, 240, 0.72), rgba(56, 189, 248, 0.35));
+      border: 2px solid rgba(248, 250, 252, 0.85);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+    }
+    #swipeLabel {
+      position: absolute; top: -24px; left: 50%; transform: translateX(-50%);
+      white-space: nowrap; font-size: 11px; font-weight: 700;
+      padding: 2px 8px; border-radius: 4px;
+      background: rgba(11, 15, 22, 0.88); border: 1px solid rgba(52, 211, 153, 0.5);
+      color: #d1fae5;
+    }
+
+    /* Compact responsive layout on smartphones */
+    @media (max-width: 640px) {
+      .keycap { display: none; }
+      .game-card { width: 102px; min-height: 138px; padding: 6px; }
+      .card-title { font-size: 11px; }
+      .card-desc { font-size: 9.5px; }
+      #minimapWrap { width: 108px !important; top: 50px !important; right: 6px !important; }
+      #objectiveCard { display: none; }
+      #dpadCard { display: none; }
+      #zoneReadout { display: none; }
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: absolute; inset: 0; z-index: 45;
+      background: rgba(2, 6, 15, 0.82);
+      backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 12px;
+      touch-action: pan-y;
+    }
+    .modal-panel {
+      background: #111620;
+      border: 1px solid rgba(148,163,184,0.38);
+      border-radius: 10px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.8);
+      max-height: 92dvh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+  </style>
+</head>
+<body>
+<div id="gameRoot" tabindex="0">
+
+  <!-- 3D WEBGL EXPLORATION VIEWPORT -->
+  <div id="viewportWrap" class="abs-fill">
+    <canvas id="glCanvas"></canvas>
+    <div class="vignette abs-fill"></div>
+    <div class="scanline abs-fill" style="opacity:0.32;"></div>
+    <div id="flashOverlay" class="abs-fill pointer-none" style="opacity:0; transition:opacity 0.2s;"></div>
+    <!-- Floating Touch/Mouse Swipe Cursor -->
+    <div id="swipeCursor">
+      <div id="swipeLabel">スワイプ移動</div>
+      <span id="scUp" class="sc-dir sc-up">▲</span>
+      <span id="scDown" class="sc-dir sc-down">▼</span>
+      <span id="scLeft" class="sc-dir sc-left">↺</span>
+      <span id="scRight" class="sc-dir sc-right">↻</span>
+      <div id="swipeKnob"></div>
+    </div>
+  </div>
+
+  <!-- EXPLORATION TOP BAR -->
+  <header id="exploreHeader" class="pointer-none" style="position:absolute;top:0;left:0;right:0;z-index:20;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+    <div class="hud-glass pointer-auto flex items-center" style="border-radius:6px;padding:5px 10px;gap:10px;font-size:12px;">
+      <div class="flex items-center" style="gap:6px;">
+        <span style="width:8px;height:8px;border-radius:999px;background:#10b981;display:inline-block;"></span>
+        <strong style="color:#f8fafc;letter-spacing:0.04em;">東都総合ビル 4F</strong>
+      </div>
+      <span style="color:#475569;">|</span>
+      <span id="zoneReadout" style="color:#cbd5e1;">北エレベーターホール</span>
+      <span style="color:#475569;">|</span>
+      <div class="flex items-center" style="gap:6px;">
+        <span style="color:#94a3b8;font-size:11px;">HP</span>
+        <div style="width:68px;height:8px;background:#1e293b;border:1px solid #334155;border-radius:2px;overflow:hidden;">
+          <div id="soloHpBar" style="height:100%;width:100%;background:#10b981;transition:width 0.25s;"></div>
+        </div>
+        <span id="soloHpTxt" class="mono" style="font-size:11px;color:#6ee7b7;">70/70</span>
+      </div>
+      <span style="color:#475569;">|</span>
+      <span style="font-size:11px;color:#cbd5e1;">デッキ <strong id="deckCountTop" class="mono" style="color:#7dd3fc;">10</strong>枚</span>
+      <span id="keyBadgeTop" class="hidden" style="font-size:10.5px;color:#6ee7b7;background:rgba(2,44,34,0.7);border:1px solid rgba(16,185,129,0.5);padding:1px 6px;border-radius:4px;font-weight:700;">カードキー</span>
+      <span id="codeBadgeTop" class="hidden mono" style="font-size:10.5px;color:#fcd34d;background:rgba(69,26,3,0.7);border:1px solid rgba(245,158,11,0.5);padding:1px 6px;border-radius:4px;font-weight:700;">暗号: ----</span>
+    </div>
+
+    <div class="pointer-auto flex items-center" style="gap:6px;">
+      <button id="btnDeckTop" class="btn-tac" style="padding:5px 10px;font-size:12px;">
+        <span class="keycap">K</span> デッキ・記録
+      </button>
+      <button id="btnAudio" class="btn-tac" style="padding:5px 9px;font-size:12px;">音声: ON</button>
+      <button id="btnHelp" class="btn-tac" style="padding:5px 9px;font-size:12px;">操作</button>
+    </div>
+  </header>
+
+  <!-- TOP-RIGHT STRUCTURE-ONLY AUTO-MINIMAP (NO ENEMIES, NO ITEMS) -->
+  <aside id="minimapWrap" class="pointer-auto" style="position:absolute;top:46px;right:10px;z-index:20;width:158px;">
+    <div id="minimapCard" class="hud-glass" style="border-radius:6px;overflow:hidden;cursor:pointer;box-shadow:0 8px 20px rgba(0,0,0,0.5);" title="クリックまたは [M] で全体マップを開く">
+      <div class="flex items-center justify-between" style="padding:4px 8px;background:#0c1016;border-bottom:1px solid rgba(71,85,105,0.6);font-size:10px;">
+        <span id="miniCompass" class="mono" style="color:#fcd34d;font-weight:700;">南 (S)</span>
+        <span style="color:#94a3b8;">構造のみ</span>
+      </div>
+      <div style="position:relative;background:#070b12;">
+        <canvas id="minimapCanvas" width="156" height="156" style="display:block;width:100%;aspect-ratio:1/1;"></canvas>
+        <div class="mono pointer-none" style="position:absolute;top:2px;right:5px;font-size:10px;color:#94a3b8;">N↑</div>
+      </div>
+    </div>
+    <!-- Active Relics Mini Strip -->
+    <div id="relicMiniBar" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;"></div>
+  </aside>
+
+  <!-- SOUND CUE & TOASTS -->
+  <div class="pointer-none flex flex-col items-center" style="position:absolute;left:0;right:0;top:48px;z-index:15;gap:6px;padding:0 14px;">
+    <div id="soundCueBox" class="hud-glass" style="border-radius:6px;padding:5px 12px;font-size:12px;color:#fde68a;border-color:rgba(245,158,11,0.4);opacity:0;transition:opacity 0.25s;max-width:520px;text-align:center;"></div>
+    <div id="toastBox" class="hud-glass" style="border-radius:6px;padding:7px 14px;font-size:12px;color:#f1f5f9;opacity:0;transition:opacity 0.2s;max-width:560px;text-align:center;line-height:1.55;"></div>
+  </div>
+
+  <!-- LEAN INDICATOR -->
+  <div id="leanBadge" class="hidden pointer-none" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:15;">
+    <div class="mono" style="padding:4px 10px;border-radius:4px;background:rgba(2,6,23,0.78);border:1px solid rgba(148,163,184,0.45);font-size:11px;color:#cbd5e1;letter-spacing:0.12em;"></div>
+  </div>
+
+  <!-- CONTEXT INTERACT PROMPT -->
+  <div id="promptWrap" class="pointer-none flex justify-center" style="position:absolute;left:0;right:0;bottom:92px;z-index:20;padding:0 12px;">
+    <button id="btnContextAction" class="hidden pointer-auto hud-glass flex items-center" style="gap:8px;padding:7px 16px;border-radius:6px;border-color:rgba(52,211,153,0.6);color:#d1fae5;font-size:13px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,0.6);">
+      <span class="keycap">Space</span>
+      <span id="contextActionLabel">調べる</span>
+    </button>
+  </div>
+
+  <!-- EXPLORATION BOTTOM HUD -->
+  <footer id="exploreHud" class="pointer-none" style="position:absolute;bottom:0;left:0;right:0;z-index:20;padding:8px 10px;">
+    <div style="max-width:1080px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px;">
+      <!-- Objective Strip -->
+      <div id="objectiveCard" class="hud-glass pointer-auto" style="border-radius:6px;padding:7px 10px;max-width:300px;font-size:11px;line-height:1.45;">
+        <div style="color:#6ee7b7;font-weight:700;font-size:10px;letter-spacing:0.08em;">CURRENT OBJECTIVE</div>
+        <div id="objectiveTxt" style="color:#e2e8f0;margin-top:2px;">EVホール北東の『佐伯のメモ』を読み、脱出の手がかりを探せ</div>
+      </div>
+
+      <!-- Exploration Tools -->
+      <div class="hud-glass pointer-auto flex flex-wrap items-center justify-center" style="border-radius:6px;padding:5px;gap:5px;margin:0 auto;">
+        <button id="btnFlashlight" class="btn-tac active-on" style="padding:5px 9px;font-size:12px;"><span class="keycap">F</span> ライト ON</button>
+        <button id="btnLeanL" class="btn-tac" style="padding:5px 8px;font-size:12px;"><span class="keycap">Q</span> 左覗</button>
+        <button id="btnLeanR" class="btn-tac" style="padding:5px 8px;font-size:12px;"><span class="keycap">E</span> 右覗</button>
+        <button id="btnTape" class="btn-tac" style="padding:5px 8px;font-size:12px;"><span class="keycap">T</span> テープ <span id="tapeBtnNum" class="mono" style="color:#fde047;">10</span></button>
+        <button id="btnGlow" class="btn-tac" style="padding:5px 8px;font-size:12px;"><span class="keycap">G</span> 発光 <span id="glowBtnNum" class="mono" style="color:#6ee7b7;">4</span></button>
+        <button id="btnMap" class="btn-tac" style="padding:5px 9px;font-size:12px;"><span class="keycap">M</span> 全体図</button>
+        <button id="btnDeck" class="btn-tac active-sky" style="padding:5px 9px;font-size:12px;"><span class="keycap">K</span> デッキ編成</button>
+      </div>
+
+      <!-- Step / Turn D-Pad (Desktop / Tablet) -->
+      <div id="dpadCard" class="hud-glass pointer-auto grid" style="border-radius:6px;padding:5px;grid-template-columns:repeat(3,1fr);gap:4px;width:144px;">
+        <button id="btnTurnL" class="btn-tac mono" style="padding:5px 0;font-size:11px;">↺ A</button>
+        <button id="btnFwd" class="btn-tac mono" style="padding:5px 0;font-size:11px;font-weight:700;">▲ W</button>
+        <button id="btnTurnR" class="btn-tac mono" style="padding:5px 0;font-size:11px;">D ↻</button>
+        <button id="btnWait" class="btn-tac" style="padding:4px 0;font-size:10.5px;">耳澄</button>
+        <button id="btnBack" class="btn-tac mono" style="padding:4px 0;font-size:11px;">▼ S</button>
+        <button id="btnInteractPad" class="btn-tac" style="padding:4px 0;font-size:10.5px;color:#6ee7b7;">扉/調</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ENCOUNTER CUT-IN SHUTTER -->
+  <div id="encounterTransition" class="hidden abs-fill flex items-center justify-center pointer-none" style="z-index:55;background:#05070b;transition:opacity 0.25s;">
+    <div id="encounterBanner" style="width:100%;padding:20px;border-top:1px solid rgba(239,68,68,0.55);border-bottom:1px solid rgba(239,68,68,0.55);background:rgba(69,10,10,0.85);text-align:center;">
+      <div id="encounterSub" class="mono" style="font-size:11px;letter-spacing:0.24em;color:#fca5a5;">HOSTILE CONTACT</div>
+      <div id="encounterTitle" style="font-size:24px;font-weight:800;letter-spacing:0.14em;color:#ffffff;margin-top:4px;">⚠ 接触 — ENCOUNTER</div>
+    </div>
+  </div>
+
+  <!-- DEDICATED SLAY-THE-SPIRE SOLO BATTLE SCENE -->
+  <div id="battleOverlay" class="hidden abs-fill flex flex-col justify-between" style="z-index:35;background:#06080d;overflow:hidden;">
+    <canvas id="battleCanvas" class="abs-fill" style="width:100%;height:100%;display:block;"></canvas>
+    <div class="vignette abs-fill"></div>
+    <div class="scanline abs-fill" style="opacity:0.32;"></div>
+    <div id="battleFlashOverlay" class="abs-fill pointer-none" style="opacity:0;transition:opacity 0.2s;"></div>
+
+    <!-- Battle Top Bar & Enemy Intent/HP -->
+    <div style="position:relative;z-index:10;padding:10px 14px 0;pointer-events:none;">
+      <div style="max-width:960px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div class="hud-glass pointer-auto flex items-center" style="border-radius:6px;padding:5px 10px;gap:8px;font-size:11px;">
+          <span style="width:8px;height:8px;border-radius:999px;background:#ef4444;display:inline-block;" class="pulse-soft"></span>
+          <strong class="mono" style="color:#fca5a5;">SOLO COMBAT</strong>
+          <span style="color:#475569;">|</span>
+          <span id="battleZoneTxt" style="color:#cbd5e1;">4F 通路</span>
+        </div>
+        <div class="flex items-center pointer-auto" style="gap:8px;">
+          <div id="battleRelicsStrip" class="flex items-center" style="gap:4px;"></div>
+          <div class="hud-glass mono" style="border-radius:6px;padding:5px 10px;font-size:11px;color:#cbd5e1;">
+            TURN <strong id="battleTurnTxt" style="color:#fcd34d;">1</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Enemy Intent + HP Panel -->
+      <div style="max-width:440px;margin:8px auto 0;" class="pointer-auto">
+        <div class="hud-glass" style="border-radius:8px;padding:8px 12px;border-color:rgba(239,68,68,0.4);">
+          <div class="flex items-center justify-between" style="gap:8px;margin-bottom:5px;">
+            <div class="flex items-center" style="gap:8px;flex-wrap:wrap;">
+              <strong id="enemyNameTxt" style="font-size:14px;color:#f8fafc;">残業する影</strong>
+              <span id="enemyIntentBadge" style="font-size:12px;font-weight:800;padding:2px 8px;border-radius:4px;background:rgba(220,38,38,0.28);border:1px solid rgba(248,113,113,0.65);color:#fecaca;">⚔ 攻撃 9</span>
+            </div>
+            <div class="mono" style="font-size:12px;color:#fca5a5;">
+              <span id="enemyBlockBadge" class="hidden" style="color:#7dd3fc;margin-right:6px;">🛡 0</span>
+              <span id="enemyHpTxt">62/62</span>
+            </div>
+          </div>
+          <div style="width:100%;height:8px;background:#0f172a;border:1px solid #334155;border-radius:3px;overflow:hidden;">
+            <div id="enemyHpBar" style="height:100%;width:100%;background:#dc2626;transition:width 0.25s;"></div>
+          </div>
+          <div id="enemyStatusRow" class="flex flex-wrap" style="gap:5px;margin-top:6px;min-height:18px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Battle Bottom: Player Bar + Hand of Cards + Piles -->
+    <div style="position:relative;z-index:10;padding:0 12px 10px;pointer-events:none;">
+      <div style="max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:7px;">
+        <!-- Compact Battle Log -->
+        <div id="battleLog" class="hud-glass pointer-auto" style="max-width:580px;margin:0 auto;width:100%;border-radius:6px;padding:5px 10px;font-size:11.5px;color:#e2e8f0;max-height:56px;overflow-y:auto;line-height:1.45;"></div>
+
+        <!-- Solo Player Status + Energy + End Turn Row -->
+        <div class="hud-glass pointer-auto flex flex-wrap items-center justify-between" style="border-radius:8px;padding:7px 12px;gap:10px;">
+          <div class="flex items-center" style="gap:12px;flex-wrap:wrap;">
+            <!-- Energy Orb -->
+            <div class="flex items-center" style="gap:8px;">
+              <div id="energyOrb" class="mono" style="width:42px;height:42px;border-radius:999px;background:radial-gradient(circle at 35% 30%, #f59e0b, #92400e);border:2px solid #fde047;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:16px;color:#fff;box-shadow:0 0 14px rgba(245,158,11,0.45);">3/3</div>
+              <div>
+                <div style="font-size:10px;color:#94a3b8;font-weight:700;">ENERGY</div>
+                <div style="font-size:11px;color:#fde68a;">キー [1-7] で使用</div>
+              </div>
+            </div>
+            <!-- Solo HP & Block -->
+            <div style="min-width:150px;">
+              <div class="flex items-center justify-between" style="font-size:12px;margin-bottom:3px;">
+                <span style="font-weight:700;color:#f8fafc;">主人公</span>
+                <span class="mono" style="font-size:12px;">
+                  <span id="playerBlockTxt" style="color:#38bdf8;font-weight:800;margin-right:8px;">🛡 0</span>
+                  <span id="playerHpTxt" style="color:#6ee7b7;font-weight:700;">70/70</span>
+                </span>
+              </div>
+              <div style="width:165px;height:9px;background:#0f172a;border:1px solid #334155;border-radius:3px;overflow:hidden;">
+                <div id="playerHpBar" style="height:100%;width:100%;background:#10b981;transition:width 0.25s;"></div>
+              </div>
+              <div id="playerStatusRow" class="flex flex-wrap" style="gap:4px;margin-top:4px;"></div>
+            </div>
+          </div>
+
+          <!-- Draw/Discard Counters + End Turn & Flee -->
+          <div class="flex items-center" style="gap:8px;flex-wrap:wrap;">
+            <div class="mono" style="font-size:11px;color:#cbd5e1;background:rgba(15,23,42,0.85);border:1px solid #334155;padding:4px 8px;border-radius:5px;">
+              山札 <strong id="drawCountTxt" style="color:#7dd3fc;">5</strong> ／ 捨札 <strong id="discardCountTxt" style="color:#94a3b8;">0</strong>
+            </div>
+            <button id="btnBattleFlee" class="btn-tac" style="padding:7px 11px;font-size:12px;color:#cbd5e1;">撤退</button>
+            <button id="btnEndTurn" style="padding:8px 18px;border-radius:6px;border:1px solid #fbbf24;background:linear-gradient(180deg,#d97706,#92400e);color:#fff;font-weight:800;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,0.5);">
+              ターン終了 [Space]
+            </button>
+          </div>
+        </div>
+
+        <!-- Hand of Cards -->
+        <div id="handContainer" class="pointer-auto flex items-end justify-center" style="gap:8px;padding:12px 4px 2px;overflow-x:auto;min-height:172px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- POST-BATTLE 3-CARD DRAFT REWARD MODAL -->
+  <div id="rewardModal" class="hidden modal-backdrop">
+    <div class="modal-panel" style="max-width:600px;width:100%;padding:20px;gap:14px;">
+      <div class="flex items-center justify-between" style="border-bottom:1px solid #334155;padding-bottom:10px;">
+        <div>
+          <div class="mono" style="font-size:10px;color:#6ee7b7;letter-spacing:0.16em;">COMBAT VICTORY — CARD DRAFT</div>
+          <h2 style="font-size:17px;color:#f8fafc;margin-top:2px;">戦利品：新しいカードを1枚獲得</h2>
+        </div>
+        <button id="btnSkipReward" class="btn-tac" style="padding:6px 12px;font-size:12px;">スキップ（デッキを増やさない）</button>
+      </div>
+      <p style="font-size:12px;color:#94a3b8;">獲得したカードは所持プールに入り、現在のデッキにすぐ加わります（後から <span class="keycap">K</span> でいつでも編成変更できます）。</p>
+      <div id="rewardCardsRow" class="flex flex-wrap justify-center" style="gap:14px;padding:10px 0;"></div>
+    </div>
+  </div>
+
+  <!-- DECK BUILDER & STORY ARCHIVE MODAL ([K]) -->
+  <div id="deckModal" class="hidden modal-backdrop">
+    <div class="modal-panel" style="max-width:780px;width:100%;">
+      <div class="flex items-center justify-between" style="padding:12px 16px;background:#0c1016;border-bottom:1px solid #334155;">
+        <div class="flex items-center" style="gap:10px;">
+          <button id="tabDeckBtn" class="btn-tac active-sky" style="padding:5px 12px;font-size:12px;font-weight:700;">デッキ編成</button>
+          <button id="tabStoryBtn" class="btn-tac" style="padding:5px 12px;font-size:12px;font-weight:700;">ストーリー記録・手掛かり</button>
+        </div>
+        <button id="btnCloseDeck" class="btn-tac" style="padding:5px 11px;font-size:12px;">閉じる [K]</button>
+      </div>
+
+      <!-- Tab 1: Deck Builder -->
+      <div id="deckTabBody" style="padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;">
+        <div class="flex flex-wrap items-center justify-between" style="gap:8px;font-size:12px;background:#0b111a;border:1px solid #1e293b;padding:8px 12px;border-radius:6px;">
+          <div>使用中デッキ：<strong id="deckActiveCount" class="mono" style="color:#7dd3fc;">10</strong> 枚（最低 8枚〜最大 20枚）<span style="color:#94a3b8;margin-left:8px;">※カードをクリックで使用中 ⇄ 控え を切替（呪いは外せません）</span></div>
+          <div id="deckRelicsList" class="flex flex-wrap" style="gap:6px;"></div>
+        </div>
+        <div>
+          <div style="font-size:11px;font-weight:700;color:#7dd3fc;margin-bottom:8px;">■ 使用中デッキ（戦闘で山札になるカード）</div>
+          <div id="activeDeckGrid" class="flex flex-wrap" style="gap:10px;"></div>
+        </div>
+        <div style="border-top:1px solid #1e293b;padding-top:12px;">
+          <div style="font-size:11px;font-weight:700;color:#94a3b8;margin-bottom:8px;">■ 控えカードプール（クリックでデッキに追加）</div>
+          <div id="reserveDeckGrid" class="flex flex-wrap" style="gap:10px;"></div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Story & Clues -->
+      <div id="storyTabBody" class="hidden" style="padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+        <div id="storyLogList" style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;line-height:1.65;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INTERACTIVE PUZZLE / STORY EVENT MODAL -->
+  <div id="eventModal" class="hidden modal-backdrop">
+    <div class="modal-panel" style="max-width:560px;width:100%;">
+      <div class="flex items-center justify-between" style="padding:12px 16px;background:#0c1016;border-bottom:1px solid #334155;">
+        <div>
+          <div id="eventSub" class="mono" style="font-size:10px;color:#fcd34d;letter-spacing:0.16em;">INVESTIGATION</div>
+          <h3 id="eventTitle" style="font-size:15px;color:#f8fafc;margin-top:2px;">調査</h3>
+        </div>
+        <button id="btnCloseEvent" class="btn-tac" style="padding:5px 10px;font-size:12px;">閉じる</button>
+      </div>
+      <div id="eventBody" style="padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;font-size:12.5px;line-height:1.65;color:#cbd5e1;"></div>
+    </div>
+  </div>
+
+  <!-- FULL AUTO-MAP MODAL ([M]) -->
+  <div id="mapModal" class="hidden modal-backdrop">
+    <div class="modal-panel" style="max-width:560px;width:100%;">
+      <div class="flex items-center justify-between" style="padding:10px 14px;background:#0c1016;border-bottom:1px solid #334155;">
+        <div class="flex items-center" style="gap:8px;">
+          <span class="mono" style="font-size:10px;padding:2px 6px;border-radius:4px;background:#022c22;color:#6ee7b7;border:1px solid rgba(16,185,129,0.4);">AUTO-MAP</span>
+          <strong style="font-size:13px;">4F 構造マップ（敵・アイテム非表示）</strong>
+        </div>
+        <div class="flex items-center" style="gap:8px;">
+          <span id="compassReadout" class="mono" style="font-size:12px;color:#fcd34d;font-weight:700;">南 (S)</span>
+          <button id="btnCloseMap" class="btn-tac" style="padding:4px 10px;font-size:12px;">閉じる [M]</button>
+        </div>
+      </div>
+      <div id="mapDangerAlert" class="hidden pulse-soft" style="padding:5px;background:rgba(69,10,10,0.85);border-bottom:1px solid rgba(239,68,68,0.45);color:#fecaca;font-size:12px;text-align:center;">
+        ⚠ 近くで何かの気配がする……！
+      </div>
+      <div style="padding:12px;display:flex;flex-direction:column;align-items:center;gap:8px;overflow-y:auto;">
+        <div style="font-size:11px;color:#94a3b8;width:100%;">マスをクリックで手書きメモ：<span style="color:#38bdf8;">●確認</span> / <span style="color:#f87171;">×危険</span> / <span style="color:#fde047;">★謎・目印</span></div>
+        <div style="width:100%;max-width:420px;aspect-ratio:1/1;background:#0a0f18;border:2px solid #475569;border-radius:6px;overflow:hidden;">
+          <canvas id="mapCanvas" width="600" height="600" style="width:100%;height:100%;display:block;cursor:crosshair;"></canvas>
+        </div>
+        <div class="flex items-center justify-between" style="width:100%;font-size:11px;color:#94a3b8;">
+          <span id="clueSummaryTxt">EVホール北東の『佐伯のメモ』を確認しよう</span>
+          <button id="btnClearMarks" style="background:none;border:none;color:#94a3b8;text-decoration:underline;font-size:11px;">メモ消去</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HELP MODAL -->
+  <div id="helpModal" class="hidden modal-backdrop">
+    <div class="modal-panel" style="max-width:520px;width:100%;padding:18px;gap:12px;font-size:12px;line-height:1.6;">
+      <div class="flex items-center justify-between" style="border-bottom:1px solid #334155;padding-bottom:8px;">
+        <strong style="font-size:14px;">遊び方（ソロ探索 × デッキ構築DRPG）</strong>
+        <button id="btnCloseHelp" class="btn-tac" style="padding:4px 10px;font-size:12px;">閉じる</button>
+      </div>
+      <ul style="padding-left:18px;display:flex;flex-direction:column;gap:5px;color:#cbd5e1;">
+        <li><strong style="color:#6ee7b7;">基本ループ：</strong>4階を単独で探索し、<strong>現代ビルの謎（ロッカー・シュレッダー・分電盤）</strong>を解いて強力な固有カード・レリック・カード削除を手に入れ、デッキを強化して南・非常階段から脱出する。</li>
+        <li><strong style="color:#fcd34d;">スレスパ式ソロ戦闘：</strong>敵の頭上に「次の行動（例：⚔攻撃14）」が予告される。毎ターンエナジー3で手札を使い、ブロックと攻撃・デバフを組み立てる。敵を倒すと3択でカードを獲得！</li>
+        <li><span class="keycap">WASD</span> 移動・旋回 ／ <span class="keycap">Q</span><span class="keycap">E</span> 角の覗き見 ／ <span class="keycap">Space</span> 扉・調査</li>
+        <li><span class="keycap">F</span> 懐中電灯 ／ <span class="keycap">M</span> 全体構造マップ ／ <span class="keycap">K</span> デッキ編成＆ストーリー記録</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- TITLE OVERLAY -->
+  <div id="titleOverlay" class="modal-backdrop" style="z-index:60;">
+    <div class="modal-panel" style="max-width:500px;width:100%;padding:22px;gap:14px;">
+      <div>
+        <div class="mono" style="font-size:10px;letter-spacing:0.22em;color:#34d399;">SOLO MODERN BUILDING × DECKBUILDER DRPG</div>
+        <h1 style="font-size:24px;font-weight:800;color:#f8fafc;margin-top:4px;">CASE 04 <span style="font-size:15px;font-weight:400;color:#94a3b8;">— 封鎖区画と記憶のデッキ</span></h1>
+      </div>
+      <p style="font-size:12.5px;color:#cbd5e1;line-height:1.68;">
+        深夜の<strong style="color:#f8fafc;">東都総合ビル4階</strong>にひとり閉じ込められたあなた。<br />
+        ロッカーの暗号、経理部の大型シュレッダー（デッキ圧縮）、補助分電盤の電力配分——<strong style="color:#fde68a;">現代建築の謎を解くことで固有カードやレリックを獲得</strong>し、自分のデッキを自由に組み替えて「残響」と暴走警備AIを突破せよ。
+      </p>
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:6px;background:#0b1018;border:1px solid #1e293b;padding:10px;border-radius:6px;font-size:11px;color:#cbd5e1;">
+        <div><span class="keycap">WASD</span> 3D探索（構造マップ付）</div>
+        <div><span class="keycap">Q / E</span> 防火扉・角の覗き見</div>
+        <div><span class="keycap">K</span> 自由デッキ編成・記録</div>
+        <div><span class="keycap">1-7</span> 戦闘カード使用</div>
+      </div>
+      <div class="flex items-center justify-between" style="padding-top:4px;">
+        <span style="font-size:11px;color:#94a3b8;">※完全オフライン動作・音声ON推奨</span>
+        <button id="btnStartGame" style="padding:9px 20px;border-radius:6px;border:none;background:#059669;color:#fff;font-weight:700;font-size:13px;">探索を開始する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- END SCREEN -->
+  <div id="endOverlay" class="hidden modal-backdrop" style="z-index:60;">
+    <div class="modal-panel" style="max-width:460px;width:100%;padding:22px;gap:14px;text-align:center;">
+      <div id="endBadge" class="mono" style="display:inline-block;margin:0 auto;padding:4px 12px;border-radius:4px;font-size:11px;font-weight:800;letter-spacing:0.16em;"></div>
+      <h2 id="endTitle" style="font-size:20px;color:#f8fafc;"></h2>
+      <p id="endDesc" style="font-size:12.5px;color:#cbd5e1;line-height:1.68;text-align:left;"></p>
+      <div id="endStats" class="grid" style="grid-template-columns:1fr 1fr;gap:8px;background:#0b1018;border:1px solid #1e293b;padding:12px;border-radius:6px;font-size:12px;text-align:left;"></div>
+      <button id="btnRestart" style="width:100%;padding:10px;border-radius:6px;border:none;background:#f1f5f9;color:#020617;font-weight:800;font-size:13px;">もう一度 CASE 04 に挑む</button>
+    </div>
+  </div>
+
+</div>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. MAP DATA (15x15 Modern Office + Old Clinic Floor)
+  // =========================================================================
+  const MAP_ROWS = [
+    "###############", // 0
+    "#...#uuuuu#,,,#", // 1  (1-3:401 Conf, 5-9:EV Hall, 11-13:411 Exam)
+    "#.#.du#u#uD,#,#", // 2
+    "#.#.#uuuuu#,#,#", // 3
+    "#d#.###D###,#d#", // 4
+    "#.....uuuu,,,,#", // 5
+    "###d##u##u##d##", // 6
+    "#.#..#u##u,,,##", // 7  (1,7:403 Archive, 4,7:402 Shredder, 10,7:412 Pharmacy)
+    "#.d.##D##D##,##", // 8
+    "#.#.#uuuuu#,,,#", // 9
+    "#.#.#u###u#,#,#", // 10
+    "#...Du###uL,#,#", // 11 (10,11: One-way shortcut FireDoor)
+    "###.#uuuuu###d#", // 12 (7,12: BOSS Guardian!)
+    "#...###u##,,,,#", // 13 (1,13:404 Breaker Panel, 7,13:South Exit, 10,13:413 NightDuty)
+    "###############"  // 14
+  ];
+
+  const MAP_W = 15, MAP_H = 15, CELL = 3.0, WALL_H = 3.2;
+  const DX = [0, 1, 0, -1], DZ = [-1, 0, 1, 0];
+  const DIR_YAW = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
+  const DIR_NAMES = ['北 (N)', '東 (E)', '南 (S)', '西 (W)'];
+
+  const tileAt = (x, z) => (x < 0 || z < 0 || x >= MAP_W || z >= MAP_H) ? '#' : MAP_ROWS[z][x];
+  const isWall = (x, z) => tileAt(x, z) === '#';
+  const isDoorTile = (ch) => ch === 'd' || ch === 'D' || ch === 'L';
+
+  function zoneAt(x, z) {
+    const ch = tileAt(x, z);
+    if (ch === '.') return 'office';
+    if (ch === ',') return 'clinic';
+    if (ch === 'u') return 'utility';
+    for (let i = 0; i < 4; i++) {
+      const n = tileAt(x + DX[i], z + DZ[i]);
+      if (n === ',') return 'clinic';
+      if (n === '.') return 'office';
+    }
+    return 'utility';
+  }
+  function zoneLabelAt(x, z) {
+    if (x >= 5 && x <= 9 && z >= 1 && z <= 3) return '北エレベーターホール';
+    if (x >= 1 && x <= 3 && z >= 1 && z <= 3) return '401 会議室';
+    if (x >= 3 && x <= 4 && z >= 7 && z <= 8) return '402 経理部';
+    if (x === 1 && z >= 7 && z <= 11) return '403 資料室';
+    if (x >= 1 && x <= 3 && z === 13) return '404 給湯室（分電盤）';
+    if (x <= 4) return '西オフィス区画';
+    if (x >= 11 && z <= 4) return '411 検査室';
+    if (x >= 10 && x <= 12 && z === 7) return '412 薬品庫';
+    if (x >= 10 && z === 13) return '413 宿直室';
+    if (x >= 10) return '東・旧診療棟';
+    if (x === 7 && z === 13) return '南・非常階段前';
+    return '中央管理通路（防火区画）';
+  }
+
+  // =========================================================================
+  // 2. CARD & RELIC CATALOG (Slay the Spire Style Modern Building Deck)
+  // =========================================================================
+  const CARDS = {
+    strike:    { id: 'strike',    name: 'バール打撃',       cost: 1, type: 'attack', desc: '敵に 7 ダメージを与える。', dmg: 7 },
+    defend:    { id: 'defend',    name: '防護姿勢',         cost: 1, type: 'skill',  desc: 'ブロックを 6 得る。', block: 6 },
+    blind:     { id: 'blind',     name: 'ライト目潰し',     cost: 1, type: 'attack', desc: '敵に 4 ダメージを与え、脱力 2 を付与。', dmg: 4, weak: 2 },
+    peek_step: { id: 'peek_step', name: '隙を伺う',         cost: 1, type: 'skill',  desc: 'ブロックを 5 得て、カードを 1 枚引く。', block: 5, draw: 1 },
+    // Draftable Cards
+    pipe_slam: { id: 'pipe_slam', name: '鉄パイプ強打',     cost: 2, type: 'attack', desc: '敵に 16 ダメージを与え、脆弱 2 を付与。', dmg: 16, vuln: 2 },
+    double_hit:{ id: 'double_hit',name: '急所連打',         cost: 1, type: 'attack', desc: '敵に 5 ダメージを 2 回与える。', dmg: 5, hits: 2 },
+    body_slam: { id: 'body_slam', name: '体当たり反撃',     cost: 1, type: 'attack', desc: '現在の自分のブロック値と同じダメージを与える。', useBlockAsDmg: true },
+    alarm:     { id: 'alarm',     name: '非常ベル起動',     cost: 1, type: 'skill',  desc: '敵に脱力 2・脆弱 2 を付与し、1 枚引く。', weak: 2, vuln: 2, draw: 1 },
+    ambush_0:  { id: 'ambush_0',  name: '角からの奇襲',     cost: 0, type: 'attack', desc: '敵に 6 ダメージ。敵が脱力か脆弱ならエナジー+1。', dmg: 6, bonusEnergyIfDebuff: true },
+    analyze:   { id: 'analyze',   name: '状況分析',         cost: 1, type: 'skill',  desc: 'カードを 3 枚引く。', draw: 3 },
+    first_aid: { id: 'first_aid', name: '応急止血',         cost: 1, type: 'skill',  desc: 'ブロック 6 を得て、HPを 6 回復する。', block: 6, heal: 6, exhaust: true },
+    extinguish:{ id: 'extinguish',name: '消火器噴射',       cost: 1, type: 'skill',  desc: 'ブロック 11 を得て、敵に脱力 1 を付与。', block: 11, weak: 1 },
+    brace:     { id: 'brace',     name: '鉄扉ガード',       cost: 2, type: 'skill',  desc: 'ブロック 15 を得て、カードを 1 枚引く。', block: 15, draw: 1 },
+    flare:     { id: 'flare',     name: '非常用発炎筒',     cost: 1, type: 'skill',  desc: '敵に炎上 6 を付与（毎ターン継続ダメージ）。', burn: 6 },
+    calm_mind: { id: 'calm_mind', name: '冷静な観察',       cost: 1, type: 'power',  desc: '戦闘中、毎ターン開始時にブロック +4。', powerBlock: 4 },
+    weak_spot: { id: 'weak_spot', name: '構造弱点把握',     cost: 1, type: 'power',  desc: '戦闘中、すべての攻撃ダメージ +3。', powerFocus: 3 },
+    // Puzzle & Story Exclusive Rare Cards
+    stungun:   { id: 'stungun',   name: '⚡ 高圧スタンガン', cost: 2, type: 'attack', desc: '敵に 14 ダメージを与え、1 ターン行動不能（スタン）にする。', dmg: 14, stun: true, exhaust: true, rare: true },
+    adrenaline:{ id: 'adrenaline',name: '💉 アドレナリン',   cost: 0, type: 'skill',  desc: 'エナジー +2、カードを 2 枚引く。', gainEnergy: 2, draw: 2, exhaust: true, rare: true },
+    override:  { id: 'override',  name: '💾 強制オーバーライド', cost: 1, type: 'attack', desc: '敵のブロックを全破壊し、24 ダメージを与える。', dmg: 24, breakBlock: true, rare: true },
+    shutter:   { id: 'shutter',   name: '🛡 防火シャッター', cost: 1, type: 'skill',  desc: 'ブロック 16 を得て、次ターン開始時エナジー+1。', block: 16, nextEnergy: 1, rare: true },
+    // Story Curse Card
+    curse_echo:{ id: 'curse_echo',name: '👁 監視の残響',     cost: -1, type: 'curse', desc: '使用不可。ターン終了時に手札にあるとHP -2。デッキから外せない。', unplayable: true, endTurnSelfDmg: 2 }
+  };
+
+  const DRAFT_POOL = ['pipe_slam','double_hit','body_slam','alarm','ambush_0','analyze','first_aid','extinguish','brace','flare','calm_mind','weak_spot'];
+
+  const RELICS = {
+    tactical_light: { id: 'tactical_light', icon: '🔦', name: '戦術フラッシュライト', desc: '毎ターン開始時、敵が攻撃予定ならブロック +4' },
+    breaker_bypass: { id: 'breaker_bypass', icon: '⚡', name: '配電バイパス制御', desc: '戦闘開始時、カード1枚追加ドロー＆中央警備機の初期装甲を解除' },
+    saeki_badge:    { id: 'saeki_badge',    icon: '🪪', name: '佐伯の社員証', desc: '戦闘勝利時にHPを 8 回復する' }
+  };
+
+  // =========================================================================
+  // 3. PROCEDURAL WEB AUDIO ENGINE
+  // =========================================================================
+  class SoundEngine {
+    constructor() { this.ctx = null; this.enabled = true; this.master = null; }
+    init() {
+      if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.enabled ? 0.52 : 0;
+      this.master.connect(this.ctx.destination);
+      const osc = this.ctx.createOscillator(), flt = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+      osc.type = 'sawtooth'; osc.frequency.value = 100;
+      flt.type = 'lowpass'; flt.frequency.value = 240;
+      g.gain.value = 0.015;
+      osc.connect(flt); flt.connect(g); g.connect(this.master); osc.start();
+    }
+    setEnabled(on) {
+      this.enabled = on;
+      if (this.master && this.ctx) this.master.gain.setTargetAtTime(on ? 0.52 : 0, this.ctx.currentTime, 0.05);
+    }
+    noiseBurst(dur, freq, q, vol, pan = 0, type = 'bandpass') {
+      if (!this.ctx || !this.enabled) return;
+      const now = this.ctx.currentTime;
+      const n = Math.floor(this.ctx.sampleRate * dur);
+      const buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.45));
+      const src = this.ctx.createBufferSource(); src.buffer = buf;
+      const flt = this.ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = freq; flt.Q.value = q;
+      const g = this.ctx.createGain(); g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      const p = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+      src.connect(flt); flt.connect(g);
+      if (p) { p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p); p.connect(this.master); } else g.connect(this.master);
+      src.start(now);
+    }
+    tone(f1, f2, dur, vol, wave = 'sine', pan = 0) {
+      if (!this.ctx || !this.enabled) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+      osc.type = wave; osc.frequency.setValueAtTime(f1, now);
+      if (f2 !== f1) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + dur);
+      g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      const p = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+      osc.connect(g);
+      if (p) { p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p); p.connect(this.master); } else g.connect(this.master);
+      osc.start(now); osc.stop(now + dur);
+    }
+    footstep(z) {
+      if (z === 'office') this.noiseBurst(0.08, 260, 1.5, 0.2, 0, 'lowpass');
+      else if (z === 'clinic') this.noiseBurst(0.06, 920, 2.2, 0.18);
+      else this.noiseBurst(0.09, 520, 1.2, 0.24);
+    }
+    doorOpen(heavy) {
+      if (heavy) { this.tone(150, 92, 0.3, 0.16, 'sawtooth'); setTimeout(() => this.noiseBurst(0.16, 330, 2.0, 0.28), 100); }
+      else { this.tone(420, 280, 0.08, 0.11, 'triangle'); this.noiseBurst(0.1, 640, 1.5, 0.16); }
+    }
+    cardPlay(type) {
+      if (type === 'attack') { this.noiseBurst(0.12, 680, 1.2, 0.32); this.tone(210, 68, 0.16, 0.24, 'sawtooth'); }
+      else if (type === 'skill') { this.tone(480, 720, 0.11, 0.15, 'triangle'); }
+      else { this.tone(360, 880, 0.22, 0.18, 'sine'); }
+    }
+    blockClang() { this.tone(1280, 780, 0.2, 0.2, 'triangle'); }
+    enemyHit() { this.noiseBurst(0.15, 340, 1.1, 0.36); this.tone(140, 52, 0.22, 0.26, 'sawtooth'); }
+    pickup() { this.tone(540, 860, 0.16, 0.16, 'sine'); }
+    puzzleSolved() { this.tone(520, 660, 0.12, 0.18, 'triangle'); setTimeout(() => this.tone(660, 990, 0.22, 0.2, 'sine'), 120); }
+    beep(ok = true) { this.tone(ok ? 940 : 210, ok ? 940 : 170, ok ? 0.07 : 0.2, 0.14, ok ? 'sine' : 'sawtooth'); }
+    alertSting() { this.tone(145, 86, 0.42, 0.26, 'sawtooth'); this.tone(215, 132, 0.36, 0.2, 'square'); }
+    enemyStep(pan, dist) {
+      const vol = Math.max(0.04, 0.34 / Math.max(1, dist * 0.65));
+      this.noiseBurst(0.14, 260, 1.4, vol, pan, 'lowpass');
+    }
+  }
+  const sfx = new SoundEngine();
+
+  // =========================================================================
+  // 4. PROCEDURAL TEXTURES & WEBGL 3D ENGINE
+  // =========================================================================
+  const canvas = document.getElementById('glCanvas');
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  if (!gl) { alert('WebGLが利用できません。'); return; }
+
+  function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+  function addNoise(ctx, w, h, a = 0.08) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = (Math.random() - 0.5) * 255 * a;
+      d[i] = Math.max(0, Math.min(255, d[i] + n));
+      d[i+1] = Math.max(0, Math.min(255, d[i+1] + n));
+      d[i+2] = Math.max(0, Math.min(255, d[i+2] + n));
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  function addWallAO(ctx, w, h) {
+    const t = ctx.createLinearGradient(0, 0, 0, h * 0.2); t.addColorStop(0, 'rgba(0,0,0,0.42)'); t.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = t; ctx.fillRect(0, 0, w, h * 0.2);
+    const b = ctx.createLinearGradient(0, h * 0.78, 0, h); b.addColorStop(0, 'rgba(0,0,0,0)'); b.addColorStop(1, 'rgba(0,0,0,0.48)');
+    ctx.fillStyle = b; ctx.fillRect(0, h * 0.78, w, h * 0.22);
+  }
+
+  function buildTextures() {
+    const tex = {};
+    const upload = (c, rep = false) => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      return t;
+    };
+    // Walls
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#c8cbc4'; g.fillRect(0,0,256,256); g.fillStyle='#aeb4ae'; g.fillRect(0,152,256,84); g.fillStyle='#6c727a'; g.fillRect(0,148,256,5); g.fillStyle='#333840'; g.fillRect(0,234,256,22); addNoise(g,256,256,0.08); addWallAO(g,256,256); tex.wall_office=upload(c); }
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#82878c'; g.fillRect(0,0,256,256); g.strokeStyle='rgba(20,24,28,0.28)'; g.lineWidth=2; g.strokeRect(1,1,254,126); g.strokeRect(1,129,254,126); g.fillStyle='rgba(30,35,40,0.45)'; for(const x of[44,128,212])for(const y of[42,92,166,216]){g.beginPath();g.arc(x,y,3.2,0,Math.PI*2);g.fill();} g.fillStyle='#2d3138'; g.fillRect(0,230,256,26); addNoise(g,256,256,0.14); addWallAO(g,256,256); tex.wall_utility=upload(c); }
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#cfd3c7'; g.fillRect(0,0,256,134); g.fillStyle='#8fa89b'; g.fillRect(0,134,256,102); g.fillStyle='#5f6863'; g.fillRect(0,132,256,10); g.fillStyle='#38423e'; g.fillRect(0,236,256,20); addNoise(g,256,256,0.1); addWallAO(g,256,256); tex.wall_clinic=upload(c); }
+    // Floors & Ceiling
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#353c47'; g.fillRect(0,0,256,256); g.strokeStyle='rgba(15,18,24,0.38)'; g.lineWidth=2; for(let i=0;i<=256;i+=64){g.beginPath();g.moveTo(i,0);g.lineTo(i,256);g.stroke();g.beginPath();g.moveTo(0,i);g.lineTo(256,i);g.stroke();} addNoise(g,256,256,0.12); tex.floor_office=upload(c,true); }
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#53585e'; g.fillRect(0,0,256,256); g.strokeStyle='rgba(20,24,28,0.3)'; g.lineWidth=2; g.strokeRect(4,4,248,248); addNoise(g,256,256,0.16); tex.floor_utility=upload(c,true); }
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#8b9991'; g.fillRect(0,0,256,256); for(let y=0;y<256;y+=64)for(let x=0;x<256;x+=64){g.fillStyle=((x/64+y/64)%2===0)?'#92a097':'#808f86';g.fillRect(x+1,y+1,62,62);} addNoise(g,256,256,0.09); tex.floor_clinic=upload(c,true); }
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#6c7278'; g.fillRect(0,0,256,256); g.strokeStyle='#3a3f46'; g.lineWidth=3; for(let i=0;i<=256;i+=64){g.beginPath();g.moveTo(i,0);g.lineTo(i,256);g.stroke();g.beginPath();g.moveTo(0,i);g.lineTo(256,i);g.stroke();} addNoise(g,256,256,0.08); tex.ceiling=upload(c,true); }
+    { const [c,g]=makeCanvas(256,64); g.fillStyle='#475569'; g.fillRect(0,0,256,64); g.fillStyle='#eef8ff'; g.fillRect(12,12,232,40); tex.lamp_on=upload(c); }
+    // Fire door with wire glass
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#47515c'; g.fillRect(0,0,256,256); g.strokeStyle='#252b33'; g.lineWidth=12; g.strokeRect(6,6,244,244); g.clearRect(56,28,144,94); g.fillStyle='rgba(130,170,175,0.22)'; g.fillRect(56,28,144,94); g.save(); g.beginPath(); g.rect(56,28,144,94); g.clip(); g.strokeStyle='rgba(20,28,32,0.65)'; g.lineWidth=1.4; for(let i=-120;i<260;i+=14){g.beginPath();g.moveTo(56+i,28);g.lineTo(56+i+94,122);g.stroke();g.beginPath();g.moveTo(56+i+94,28);g.lineTo(56+i,122);g.stroke();} g.restore(); g.strokeStyle='#1e2329'; g.lineWidth=5; g.strokeRect(56,28,144,94); g.fillStyle='#9aa4af'; g.fillRect(36,150,184,12); g.fillStyle='#b91c1c'; g.fillRect(88,176,80,24); g.fillStyle='#fff'; g.font='bold 14px sans-serif'; g.textAlign='center'; g.fillText('防 火 扉',128,193); tex.door_fire=upload(c); }
+    // Office door
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#6f5c49'; g.fillRect(0,0,256,256); g.strokeStyle='#362d24'; g.lineWidth=12; g.strokeRect(6,6,244,244); g.clearRect(160,32,42,110); g.fillStyle='rgba(180,200,195,0.46)'; g.fillRect(160,32,42,110); g.strokeStyle='#362d24'; g.lineWidth=4; g.strokeRect(160,32,42,110); g.fillStyle='#cbd5e1'; g.fillRect(32,142,34,8); tex.door_office=upload(c); }
+    // Fixtures
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#737c85'; g.fillRect(0,0,256,256); g.fillStyle='#363c44'; g.fillRect(0,0,256,46); g.fillStyle='#1d2228'; g.fillRect(126,46,4,210); g.fillStyle='#11151b'; g.fillRect(90,10,76,26); g.fillStyle='#ef4444'; g.font='bold 16px monospace'; g.textAlign='center'; g.fillText('4F 封鎖',128,29); g.strokeStyle='#eab308'; g.lineWidth=8; g.beginPath(); g.moveTo(40,90); g.lineTo(216,190); g.stroke(); g.beginPath(); g.moveTo(216,90); g.lineTo(40,190); g.stroke(); tex.elevator=upload(c); }
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#3d4c47'; g.fillRect(0,0,256,256); g.strokeStyle='#1e2724'; g.lineWidth=12; g.strokeRect(6,6,244,244); g.fillStyle='#15803d'; g.fillRect(58,22,140,44); g.strokeStyle='#86efac'; g.lineWidth=3; g.strokeRect(58,22,140,44); g.fillStyle='#fff'; g.font='bold 20px sans-serif'; g.textAlign='center'; g.fillText('非常口 EXIT',128,51); g.fillStyle='#111827'; g.fillRect(184,118,38,56); g.fillStyle='#ef4444'; g.fillRect(190,124,26,8); g.fillStyle='#cbd5e1'; g.fillRect(36,144,134,14); tex.door_exit=upload(c); }
+    { const [c,g]=makeCanvas(256,256); g.fillStyle='#d4d8dc'; g.fillRect(18,12,220,244); g.fillStyle='#f1f5f9'; g.fillRect(34,28,188,120); const cols=['#dc2626','#2563eb','#16a34a','#d97706','#0284c7','#7c2d12']; for(let r=0;r<3;r++){const y=38+r*36; for(let k=0;k<8;k++){g.fillStyle=cols[(r*5+k)%cols.length];g.fillRect(42+k*21,y+4,13,18);} g.fillStyle=r===2?'#ef4444':'#3b82f6';g.fillRect(38,y+25,180,4);} g.fillStyle='#1e293b'; g.fillRect(42,184,132,46); tex.vending=upload(c); }
+    { const [c,g]=makeCanvas(128,256); g.fillStyle='#991b1b'; g.fillRect(8,8,112,240); g.fillStyle='#ef4444'; g.beginPath(); g.arc(64,34,10,0,Math.PI*2); g.fill(); g.fillStyle='#fff'; g.font='bold 26px sans-serif'; g.textAlign='center'; g.fillText('消',64,100); g.fillText('火',64,136); g.fillText('栓',64,172); tex.hydrant=upload(c); }
+    { const [c,g]=makeCanvas(256,128); g.fillStyle='#15803d'; g.fillRect(0,0,256,128); g.strokeStyle='#dcfce7'; g.lineWidth=8; g.strokeRect(6,6,244,116); g.fillStyle='#fff'; g.font='bold 40px sans-serif'; g.textAlign='center'; g.fillText('非常口',128,62); g.font='bold 24px monospace'; g.fillText('EXIT',128,102); tex.exit_sign=upload(c); }
+    { const [c,g]=makeCanvas(128,64); g.save(); g.translate(64,32); g.rotate(-0.12); g.fillStyle='rgba(218,234,72,0.92)'; g.fillRect(-56,-14,112,28); g.restore(); tex.tape=upload(c); }
+    { const [c,g]=makeCanvas(128,128); const r=g.createRadialGradient(64,80,4,64,80,56); r.addColorStop(0,'rgba(110,255,210,0.95)'); r.addColorStop(0.4,'rgba(45,220,165,0.4)'); r.addColorStop(1,'rgba(20,180,130,0)'); g.fillStyle=r; g.fillRect(0,0,128,128); g.fillStyle='#d1fae5'; g.fillRect(38,78,52,9); tex.glowstick=upload(c); }
+    { const [c,g]=makeCanvas(128,128); const r=g.createRadialGradient(64,72,4,64,72,48); r.addColorStop(0,'rgba(253,224,71,0.9)'); r.addColorStop(0.45,'rgba(250,204,21,0.28)'); r.addColorStop(1,'rgba(250,204,21,0)'); g.fillStyle=r; g.fillRect(0,0,128,128); g.fillStyle='#f8fafc'; g.fillRect(46,52,36,42); g.fillStyle='#334155'; g.fillRect(52,62,24,4); g.fillRect(52,70,18,4); g.fillStyle='#0284c7'; g.fillRect(54,46,20,8); tex.poi=upload(c); }
+
+    tex.makeSign = (l1, l2='', bg='#1e293b', accent='#38bdf8') => {
+      const [c,g]=makeCanvas(256,128); g.fillStyle=bg; g.fillRect(0,0,256,128); g.fillStyle=accent; g.fillRect(0,0,14,128); g.strokeStyle='rgba(255,255,255,0.22)'; g.lineWidth=4; g.strokeRect(2,2,252,124); g.fillStyle='#f8fafc'; g.textAlign='center';
+      if(l2){ g.font='bold 28px sans-serif'; g.fillText(l1,134,54); g.font='bold 19px sans-serif'; g.fillStyle='#cbd5e1'; g.fillText(l2,134,94); }
+      else { g.font='bold 28px sans-serif'; g.fillText(l1,134,74); }
+      return upload(c);
+    };
+
+    // Enemy 3D corridor billboards (reusing our crisp dark figures)
+    function makeEnemyBill(kind) {
+      const [c, g] = makeCanvas(256, 256);
+      drawEnemyCharacter(g, kind, 0, false, false);
+      return upload(c);
+    }
+    tex.enemy_salaryman = makeEnemyBill('salaryman');
+    tex.enemy_nurse = makeEnemyBill('nurse');
+    tex.enemy_security = makeEnemyBill('security');
+    tex.enemy_boss = makeEnemyBill('boss');
+    return tex;
+  }
+
+  // Shared detailed character painter (used for both 3D corridor billboards AND animated Battle Scene!)
+  function drawEnemyCharacter(g, kind, tSec = 0, telegraph = false, isBattle = false) {
+    const raiseY = telegraph ? -20 : 0;
+    if (!isBattle) {
+      const aura = g.createRadialGradient(128, 130, 10, 128, 130, 115);
+      aura.addColorStop(0, 'rgba(0,0,0,0.6)'); aura.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = aura; g.fillRect(0, 0, 256, 256);
+    }
+    if (kind === 'salaryman') {
+      g.fillStyle = '#0f141d';
+      g.fillRect(100, 152, 22, 102); g.fillRect(134, 152, 22, 102);
+      g.beginPath(); g.moveTo(82, 74); g.lineTo(174, 80); g.lineTo(162, 166); g.lineTo(92, 166); g.closePath(); g.fill();
+      g.strokeStyle = '#0f141d'; g.lineWidth = 20; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(90, 90); g.lineTo(62, 164); g.stroke();
+      g.beginPath(); g.moveTo(166, 92); g.lineTo(194, 146 + raiseY * 2); g.stroke();
+      g.strokeStyle = telegraph ? '#fca5a5' : '#cbd5e1'; g.lineWidth = 8;
+      g.beginPath(); g.moveTo(192, 144 + raiseY * 2); g.lineTo(226, telegraph ? 46 : 220); g.stroke();
+      g.fillStyle = '#cbd5e1'; g.beginPath(); g.moveTo(114, 78); g.lineTo(142, 78); g.lineTo(128, 120); g.closePath(); g.fill();
+      g.fillStyle = '#991b1b'; g.fillRect(125, 84, 6, 48);
+      g.save(); g.translate(132, 50); g.rotate(0.24 + Math.sin(tSec * 2.1) * 0.05);
+      g.fillStyle = '#181e28'; g.beginPath(); g.ellipse(0, 0, 23, 30, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#9ca3af'; g.beginPath(); g.ellipse(0, 4, 16, 21, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = telegraph ? '#ef4444' : '#fef08a'; g.fillRect(-13, -4, 11, 4); g.fillRect(2, -4, 11, 4);
+      g.fillStyle = '#090d14'; g.beginPath(); g.ellipse(0, 14, 5, 8, 0, 0, Math.PI * 2); g.fill();
+      g.restore();
+    } else if (kind === 'nurse') {
+      g.fillStyle = '#c8d1cb';
+      g.beginPath(); g.moveTo(88, 72); g.lineTo(168, 72); g.lineTo(180, 216); g.lineTo(76, 216); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(120,22,26,0.58)'; g.beginPath(); g.ellipse(112, 146, 24, 38, 0.18, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1a1f24'; g.fillRect(102, 214, 16, 42); g.fillRect(138, 214, 16, 42);
+      g.save(); g.translate(128, 48); g.rotate(-0.14 + Math.sin(tSec * 1.9) * 0.05);
+      g.fillStyle = '#111418'; g.beginPath(); g.ellipse(0, 0, 25, 31, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#d6d3cb'; g.beginPath(); g.ellipse(0, 2, 17, 23, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#eef2f0'; g.fillRect(-14, 6, 28, 16);
+      g.fillStyle = '#070a0d'; g.fillRect(-11, -7, 8, 7); g.fillRect(3, -7, 8, 7);
+      g.fillStyle = telegraph ? '#ef4444' : '#86efac'; g.fillRect(-8, -4, 3, 3); g.fillRect(6, -4, 3, 3);
+      g.restore();
+      g.strokeStyle = telegraph ? '#fca5a5' : '#e2e8f0'; g.lineWidth = 6;
+      g.beginPath(); g.moveTo(82, 134 + raiseY * 1.8); g.lineTo(42, telegraph ? 52 : 192); g.stroke();
+      g.beginPath(); g.moveTo(86, 144 + raiseY * 1.8); g.lineTo(58, telegraph ? 62 : 202); g.stroke();
+    } else if (kind === 'security') {
+      g.fillStyle = '#1e293b'; g.fillRect(84, 64, 88, 98);
+      g.strokeStyle = '#64748b'; g.lineWidth = 5; g.strokeRect(84, 64, 88, 98);
+      g.fillStyle = '#334155'; g.fillRect(94, 162, 24, 88); g.fillRect(138, 162, 24, 88);
+      g.fillStyle = '#0f172a'; g.fillRect(98, 30, 60, 34);
+      const sx = 128 + Math.sin(tSec * 4.5) * 14;
+      g.fillStyle = '#ff3b3b'; g.fillRect(sx - 14, 43, 28, 8);
+      g.fillStyle = '#eab308'; g.fillRect(92, 138, 72, 12);
+      g.fillStyle = '#475569'; g.fillRect(56, 80 + raiseY * 1.4, 26, 74); g.fillRect(174, 80 + raiseY * 1.4, 26, 74);
+      g.fillStyle = telegraph ? '#facc15' : '#38bdf8'; g.fillRect(62, 154 + raiseY * 1.4, 14, 28); g.fillRect(180, 154 + raiseY * 1.4, 14, 28);
+    } else {
+      // BOSS: 第4隔壁守衛（大型警備AI端末）
+      g.fillStyle = '#111827';
+      g.beginPath(); g.moveTo(64, 52); g.lineTo(192, 52); g.lineTo(208, 178); g.lineTo(48, 178); g.closePath(); g.fill();
+      g.strokeStyle = telegraph ? '#ef4444' : '#94a3b8'; g.lineWidth = 5; g.stroke();
+      // Heavy treaded/armored legs
+      g.fillStyle = '#1f2937'; g.fillRect(68, 178, 38, 72); g.fillRect(150, 178, 38, 72);
+      // Central glowing AI eye core
+      const r = g.createRadialGradient(128, 102, 4, 128, 102, 42);
+      r.addColorStop(0, telegraph ? 'rgba(255,90,90,1)' : 'rgba(56,189,248,1)');
+      r.addColorStop(0.5, telegraph ? 'rgba(220,38,38,0.45)' : 'rgba(14,165,233,0.4)');
+      r.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = r; g.beginPath(); g.arc(128, 102, 42, 0, Math.PI * 2); g.fill();
+      g.fillStyle = telegraph ? '#fef08a' : '#e0f2fe'; g.beginPath(); g.arc(128, 102, 12, 0, Math.PI * 2); g.fill();
+      // Twin high-voltage pylons
+      g.fillStyle = '#334155'; g.fillRect(28, 66 + raiseY, 24, 96); g.fillRect(204, 66 + raiseY, 24, 96);
+      g.fillStyle = '#fbbf24'; g.fillRect(34, 48 + raiseY, 12, 22); g.fillRect(210, 48 + raiseY, 12, 22);
+      g.fillStyle = '#eab308'; g.fillRect(72, 152, 112, 14);
+      g.fillStyle = '#0f172a'; for (let x = 76; x < 180; x += 16) g.fillRect(x, 152, 7, 14);
+    }
+  }
+
+  // WebGL Shader Setup
+  const VS = `attribute vec3 aPos; attribute vec3 aNorm; attribute vec2 aUV;
+    uniform mat4 uProj, uView, uModel; varying vec3 vW, vN; varying vec2 vU;
+    void main(){ vec4 w=uModel*vec4(aPos,1.0); vW=w.xyz; vN=mat3(uModel)*aNorm; vU=aUV; gl_Position=uProj*uView*w; }`;
+  const FS = `precision mediump float; varying vec3 vW, vN; varying vec2 vU;
+    uniform sampler2D uTex; uniform vec3 uCam, uFPos, uFDir; uniform float uFPow, uEm;
+    uniform vec3 uLP[10], uLC[10]; uniform float uLR[10];
+    void main(){
+      vec4 tc=texture2D(uTex,vU); if(tc.a<0.04) discard;
+      vec3 N=normalize(vN); vec3 l=vec3(0.06,0.068,0.082);
+      if(uFPow>0.01){
+        vec3 tf=vW-uFPos; float d=length(tf); vec3 L=normalize(-tf);
+        float c=dot(normalize(tf),normalize(uFDir));
+        float cone=clamp(smoothstep(0.84,0.96,c)+smoothstep(0.68,0.90,c)*0.45,0.0,1.0);
+        float att=1.0/(1.0+0.055*d+0.022*d*d);
+        l+=vec3(1.05,0.99,0.88)*(cone*att*max(dot(N,L),0.18)*uFPow*2.15);
+      }
+      for(int i=0;i<10;i++){
+        float rad=uLR[i];
+        if(rad>0.01){
+          vec3 dv=uLP[i]-vW; float d=length(dv);
+          if(d<rad){ float a=1.0-d/rad; l+=uLC[i]*(a*a*max(dot(N,normalize(dv)),0.28)); }
+        }
+      }
+      vec3 lit=tc.rgb*l+tc.rgb*uEm;
+      float fog=clamp(1.0-exp(-length(vW-uCam)*0.092),0.0,1.0);
+      gl_FragColor=vec4(mix(lit,vec3(0.028,0.036,0.048),fog*(1.0-uEm*0.65)),tc.a);
+    }`;
+
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
+  const loc = {
+    aPos: gl.getAttribLocation(prog,'aPos'), aNorm: gl.getAttribLocation(prog,'aNorm'), aUV: gl.getAttribLocation(prog,'aUV'),
+    uProj: gl.getUniformLocation(prog,'uProj'), uView: gl.getUniformLocation(prog,'uView'), uModel: gl.getUniformLocation(prog,'uModel'),
+    uCam: gl.getUniformLocation(prog,'uCam'), uFPos: gl.getUniformLocation(prog,'uFPos'), uFDir: gl.getUniformLocation(prog,'uFDir'),
+    uFPow: gl.getUniformLocation(prog,'uFPow'), uEm: gl.getUniformLocation(prog,'uEm'),
+    uLP: gl.getUniformLocation(prog,'uLP'), uLC: gl.getUniformLocation(prog,'uLC'), uLR: gl.getUniformLocation(prog,'uLR')
+  };
+
+  const I4 = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  const matPersp = (fovy, asp, n, f) => { const t=1/Math.tan(fovy/2), nf=1/(n-f); return new Float32Array([t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)*nf,-1, 0,0,2*f*n*nf,0]); };
+  const matLook = (ex,ey,ez,cx,cy,cz,ux,uy,uz) => {
+    let zx=ex-cx,zy=ey-cy,zz=ez-cz,l=Math.hypot(zx,zy,zz)||1; zx/=l;zy/=l;zz/=l;
+    let xx=uy*zz-uz*zy,xy=uz*zx-ux*zz,xz=ux*zy-uy*zx; l=Math.hypot(xx,xy,xz)||1; xx/=l;xy/=l;xz/=l;
+    const yx=zy*xz-zz*xy,yy=zz*xx-zx*xz,yz=zx*xy-zy*xx;
+    return new Float32Array([xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0, -(xx*ex+xy*ey+xz*ez),-(yx*ex+yy*ey+yz*ez),-(zx*ex+zy*ey+zz*ez),1]);
+  };
+  const matTRS = (tx,ty,tz,ry,sx,sy,sz) => { const c=Math.cos(ry),s=Math.sin(ry); return new Float32Array([c*sx,0,-s*sx,0, 0,sy,0,0, s*sz,0,c*sz,0, tx,ty,tz,1]); };
+  const mkMesh = (v) => { const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW); return {buf:b,count:v.length/8}; };
+  const pushQ = (a,p0,p1,p2,p3,n) => { for(const p of[[...p0,...n,0,1],[...p1,...n,1,1],[...p2,...n,1,0],[...p0,...n,0,1],[...p2,...n,1,0],[...p3,...n,0,0]]) a.push(...p); };
+
+  const uq=[]; pushQ(uq,[-0.5,-0.5,0],[0.5,-0.5,0],[0.5,0.5,0],[-0.5,0.5,0],[0,0,1]); const UNIT_QUAD=mkMesh(uq);
+  const dq=[]; pushQ(dq,[0,0,0.02],[1,0,0.02],[1,1,0.02],[0,1,0.02],[0,0,1]); pushQ(dq,[1,0,-0.02],[0,0,-0.02],[0,1,-0.02],[1,1,-0.02],[0,0,-1]); const DOOR_MESH=mkMesh(dq);
+  const TEX = buildTextures();
+
+  // Build static world geometry & signs
+  const batches = { wall_office:[], wall_utility:[], wall_clinic:[], floor_office:[], floor_utility:[], floor_clinic:[], ceiling:[], lamp_on:[] };
+  const fixedLights = [], staticDecals = [];
+  function addSign(cx, cz, dir, t1, t2='', bg='#1e293b', acc='#38bdf8', y=1.88, w=1.24, h=0.6, em=0.08) {
+    const px=(cx+0.5)*CELL, pz=(cz+0.5)*CELL, off=CELL*0.5-0.035;
+    let x=px, z=pz, ry=0;
+    if(dir===0){z-=off;ry=0;} else if(dir===2){z+=off;ry=Math.PI;} else if(dir===1){x+=off;ry=-Math.PI/2;} else{x-=off;ry=Math.PI/2;}
+    staticDecals.push({x,y,z,ry,w,h,tex:typeof t1==='string'?TEX.makeSign(t1,t2,bg,acc):t1,em});
+  }
+
+  for (let z = 0; z < MAP_H; z++) {
+    for (let x = 0; x < MAP_W; x++) {
+      if (isWall(x, z)) continue;
+      const x0=x*CELL, x1=(x+1)*CELL, z0=z*CELL, z1=(z+1)*CELL, zn=zoneAt(x,z), wk='wall_'+zn;
+      pushQ(batches['floor_'+zn],[x0,0,z1],[x1,0,z1],[x1,0,z0],[x0,0,z0],[0,1,0]);
+      pushQ(batches.ceiling,[x0,WALL_H,z0],[x1,WALL_H,z0],[x1,WALL_H,z1],[x0,WALL_H,z1],[0,-1,0]);
+      if(isWall(x,z-1)) pushQ(batches[wk],[x0,0,z0],[x1,0,z0],[x1,WALL_H,z0],[x0,WALL_H,z0],[0,0,1]);
+      if(isWall(x,z+1)) pushQ(batches[wk],[x1,0,z1],[x0,0,z1],[x0,WALL_H,z1],[x1,WALL_H,z1],[0,0,-1]);
+      if(isWall(x-1,z)) pushQ(batches[wk],[x0,0,z1],[x0,0,z0],[x0,WALL_H,z0],[x0,WALL_H,z1],[1,0,0]);
+      if(isWall(x+1,z)) pushQ(batches[wk],[x1,0,z0],[x1,0,z1],[x1,WALL_H,z1],[x1,WALL_H,z0],[-1,0,0]);
+      if (isDoorTile(tileAt(x, z))) {
+        const cx=x0+CELL*0.5, cz=z0+CELL*0.5, ns=!isWall(x,z-1)&&!isWall(x,z+1), ht=2.55;
+        if (ns) {
+          pushQ(batches[wk],[x0,ht,cz+0.14],[x1,ht,cz+0.14],[x1,WALL_H,cz+0.14],[x0,WALL_H,cz+0.14],[0,0,1]);
+          pushQ(batches[wk],[x1,ht,cz-0.14],[x0,ht,cz-0.14],[x0,WALL_H,cz-0.14],[x1,WALL_H,cz-0.14],[0,0,-1]);
+          pushQ(batches[wk],[x0+0.22,0,cz-0.14],[x0+0.22,0,cz+0.14],[x0+0.22,ht,cz+0.14],[x0+0.22,ht,cz-0.14],[1,0,0]);
+          pushQ(batches[wk],[x1-0.22,0,cz+0.14],[x1-0.22,0,cz-0.14],[x1-0.22,ht,cz-0.14],[x1-0.22,ht,cz+0.14],[-1,0,0]);
+        } else {
+          pushQ(batches[wk],[cx+0.14,ht,z1],[cx+0.14,ht,z0],[cx+0.14,WALL_H,z0],[cx+0.14,WALL_H,z1],[1,0,0]);
+          pushQ(batches[wk],[cx-0.14,ht,z0],[cx-0.14,ht,z1],[cx-0.14,WALL_H,z1],[cx-0.14,WALL_H,z0],[-1,0,0]);
+          pushQ(batches[wk],[cx-0.14,0,z0+0.22],[cx+0.14,0,z0+0.22],[cx+0.14,ht,z0+0.22],[cx-0.14,ht,z0+0.22],[0,0,1]);
+          pushQ(batches[wk],[cx+0.14,0,z1-0.22],[cx-0.14,0,z1-0.22],[cx-0.14,ht,z1-0.22],[cx+0.14,ht,z1-0.22],[0,0,-1]);
+        }
+      }
+    }
+  }
+
+  for (const lm of [
+    {x:7,z:2,c:[0.75,0.88,0.95],r:8.5,f:0.3},{x:5,z:1,c:[1.0,0.92,0.78],r:6.2,f:0},{x:3,z:2,c:[0.65,0.76,0.85],r:6.8,f:0.15},
+    {x:3,z:5,c:[0.62,0.72,0.82],r:6.5,f:0.4},{x:7,z:5,c:[0.85,0.32,0.26],r:6.5,f:0.1},{x:11,z:2,c:[0.60,0.86,0.74],r:7.0,f:0.2},
+    {x:12,z:5,c:[0.62,0.82,0.72],r:6.8,f:0.35},{x:7,z:9,c:[0.85,0.32,0.24],r:6.2,f:0},{x:12,z:9,c:[0.58,0.80,0.70],r:6.5,f:0.45},
+    {x:7,z:13,c:[0.22,0.96,0.48],r:8.0,f:0},{x:3,z:11,c:[0.68,0.75,0.85],r:6.0,f:0.2},{x:11,z:13,c:[0.88,0.80,0.55],r:5.8,f:0}
+  ]) {
+    const cx=(lm.x+0.5)*CELL, cz=(lm.z+0.5)*CELL;
+    fixedLights.push({x:cx,y:WALL_H-0.18,z:cz,col:lm.c,rad:lm.r,flicker:lm.f,phase:Math.random()*10});
+    pushQ(batches.lamp_on,[cx-0.55,WALL_H-0.02,cz-0.16],[cx+0.55,WALL_H-0.02,cz-0.16],[cx+0.55,WALL_H-0.02,cz+0.16],[cx-0.55,WALL_H-0.02,cz+0.16],[0,-1,0]);
+  }
+
+  // Verified flush wall signs
+  addSign(7,1,0,TEX.elevator,'','','',1.5,2.3,2.9,0.14);
+  addSign(5,1,0,TEX.vending,'','','',1.15,1.55,2.25,0.38);
+  addSign(9,1,0,'4F 案内図','非常階段 → 南奥','#1e293b','#22c55e',1.78,1.4,0.82,0.12);
+  addSign(5,3,2,'← 西オフィス','401 - 404','#1e293b','#38bdf8',2.0,1.35,0.65,0.1);
+  addSign(9,3,2,'東・旧診療棟 →','411 - 413','#1e293b','#34d399',2.0,1.35,0.65,0.1);
+  addSign(6,3,2,'中央防火区画 →','非常階段方面','#291d1d','#ef4444',2.0,1.3,0.58,0.12);
+  addSign(3,2,3,'401 会議室','↑ ロッカー謎','#1e293b','#38bdf8');
+  addSign(1,3,1,'401 会議室','ホワイトボード','#1e293b','#38bdf8');
+  addSign(2,5,0,TEX.hydrant,'','','',1.15,0.72,1.45,0.16);
+  addSign(2,5,2,'402 経理部 ↓','シュレッダー有','#1e293b','#38bdf8');
+  addSign(4,7,1,'402 経理部','大型シュレッダー','#1e293b','#f59e0b');
+  addSign(3,7,3,'← 403 資料室','ARCHIVE','#1e293b','#f59e0b');
+  addSign(1,7,0,'403 資料室','記録保管庫','#1e293b','#f59e0b');
+  addSign(2,11,2,'404 給湯室 →↓','補助分電盤','#1e293b','#38bdf8');
+  addSign(1,13,3,'404 給湯室','4F 補助分電盤','#1e293b','#fbbf24');
+  addSign(7,5,2,'← 西オフィス','東・旧診療棟 →','#1e293b','#eab308',2.0,1.6,0.68,0.12);
+  addSign(5,9,3,TEX.hydrant,'','','',1.15,0.72,1.45,0.16);
+  addSign(7,9,2,'↓ 南・非常階段','EXIT (要カード)','#143322','#22c55e',2.0,1.45,0.68,0.2);
+  addSign(7,12,0,TEX.exit_sign,'','','',2.45,1.2,0.58,0.85);
+  addSign(7,13,2,TEX.door_exit,'','','',1.4,2.35,2.8,0.22);
+  addSign(11,2,1,'411 検査室','↑ 北側連絡','#14332b','#34d399');
+  addSign(12,1,0,'411 検査室','EXAMINATION','#14332b','#34d399');
+  addSign(11,5,2,TEX.hydrant,'','','',1.15,0.72,1.45,0.16);
+  addSign(12,5,0,'412 薬品庫 ↓','413 宿直室 (南奥)','#14332b','#34d399');
+  addSign(10,7,0,'412 薬品庫','電子ロック保管庫','#14332b','#34d399');
+  addSign(11,10,3,'← 中央防火扉','（東側から解錠可）','#143322','#22c55e');
+  addSign(13,11,1,'413 宿直室 ↓','NIGHT DUTY','#14332b','#f59e0b');
+  addSign(10,13,3,'413 宿直室','警備管理デスク','#14332b','#f59e0b');
+
+  const staticMeshes = {};
+  for (const k in batches) if (batches[k].length) staticMeshes[k] = mkMesh(batches[k]);
+
+  // =========================================================================
+  // 5. GAME STATE (Solo Deckbuilder + Puzzles + Story Logs + Auto-Map)
+  // =========================================================================
+  let STATE = null;
+
+  function createInitialState() {
+    const passcode = '0419'; // Tied naturally to 402 shredder reconstruction puzzle!
+    const doors = {};
+    for (let z = 0; z < MAP_H; z++) {
+      for (let x = 0; x < MAP_W; x++) {
+        const ch = tileAt(x, z);
+        if (isDoorTile(ch)) {
+          doors[`${x},${z}`] = { x, z, type: ch, ns: !isWall(x, z-1) && !isWall(x, z+1), open: false, locked: ch === 'L', angle: 0, targetAngle: 0 };
+        }
+      }
+    }
+
+    // Starter Deck (10 Cards — crisp Slay the Spire feel)
+    const starterIds = ['strike','strike','strike','strike','defend','defend','defend','defend','blind','peek_step'];
+    let uidSeq = 1;
+    const mkCard = (cid, active = true) => ({ uid: uidSeq++, id: cid, active });
+
+    const enemies = [
+      {
+        id: 'e1', name: '残業する影（異形の職員）', kind: 'salaryman', tex: TEX.enemy_salaryman,
+        x: 1, z: 10, dir: 0, alive: true, hp: 58, maxHp: 58,
+        intents: [
+          { type: 'atk', val: 9, label: '⚔ 鉄パイプ 9' },
+          { type: 'blk_atk', blk: 8, val: 6, label: '🛡 防御8 ＋ ⚔ 6' },
+          { type: 'heavy', val: 15, label: '⚠ 振り下ろし 15' }
+        ],
+        patrol: [[1,10],[1,9],[1,8],[1,9],[1,10],[1,11],[2,11],[3,11],[3,10],[3,9],[3,8],[3,7],[3,8],[3,9],[3,10],[3,11],[2,11],[1,11]],
+        pIdx: 0, alert: 0, lightCol: [0.85,0.72,0.25], wx: 1.5*CELL, wz: 10.5*CELL,
+        soundDesc: '引きずる革靴と鉄パイプの擦れる音'
+      },
+      {
+        id: 'e2', name: '旧型巡回機（暴走警備機）', kind: 'security', tex: TEX.enemy_security,
+        x: 9, z: 10, dir: 2, alive: true, hp: 74, maxHp: 74, startArmor: 14,
+        intents: [
+          { type: 'blk', blk: 10, label: '🛡 装甲展開 10' },
+          { type: 'multi', val: 6, hits: 2, label: '⚔ 連撃 6×2' },
+          { type: 'heavy', val: 16, label: '⚠ レーザー照射 16' }
+        ],
+        patrol: [[9,10],[9,11],[9,10],[9,9],[8,9],[7,9],[6,9],[5,9],[5,10],[5,11],[5,10],[5,9],[6,9],[7,9],[8,9],[9,9]],
+        pIdx: 0, alert: 0, lightCol: [1.0,0.18,0.15], wx: 9.5*CELL, wz: 10.5*CELL,
+        soundDesc: '重い駆動音と警報センサーの電子音'
+      },
+      {
+        id: 'e3', name: '回診の白衣（歪んだ看護師）', kind: 'nurse', tex: TEX.enemy_nurse,
+        x: 12, z: 9, dir: 1, alive: true, hp: 66, maxHp: 66,
+        intents: [
+          { type: 'multi', val: 5, hits: 2, label: '⚔ メス連撃 5×2' },
+          { type: 'debuff_atk', val: 7, weak: 2, label: '⚡ 麻酔散布 7＋脱力2' },
+          { type: 'heavy', val: 16, label: '⚠ 外科鋏 16' }
+        ],
+        patrol: [[12,9],[13,9],[13,10],[13,11],[13,10],[13,9],[12,9],[11,9],[11,10],[11,11],[11,10],[11,9]],
+        pIdx: 0, alert: 0, lightCol: [0.35,0.92,0.55], wx: 12.5*CELL, wz: 9.5*CELL,
+        soundDesc: 'スリッパの足音と金属ハサミの開閉音'
+      },
+      {
+        id: 'boss', name: '【BOSS】第4隔壁守衛（暴走管理AI）', kind: 'boss', tex: TEX.enemy_boss,
+        x: 7, z: 12, dir: 0, alive: true, hp: 108, maxHp: 108, isBoss: true, startArmor: 10,
+        intents: [
+          { type: 'blk_buff', blk: 12, label: '🛡 隔壁展開12 ＋ 出力上昇' },
+          { type: 'debuff_atk', val: 10, vuln: 1, label: '⚡ 高圧放電 10＋脆弱1' },
+          { type: 'heavy', val: 21, label: '⚠ 強制排除 21' }
+        ],
+        patrol: [[7,12]], // Guards South Emergency Exit!
+        pIdx: 0, alert: 0, lightCol: [0.25,0.75,1.0], wx: 7.5*CELL, wz: 12.5*CELL,
+        soundDesc: '南奥から響く重低音ジェネレーターの唸り'
+      }
+    ];
+
+    const pois = [
+      { id: 'saeki_lobby', x: 9, z: 1, done: false, repeatable: true, label: '佐伯の残したタブレットを読む', fn: openLobbyStory },
+      { id: 'vending', x: 5, z: 1, done: false, repeatable: true, uses: 3, label: '自販機で休憩・HP回復する', fn: useVending },
+      { id: 'puzzle_401', x: 1, z: 2, done: false, repeatable: true, label: '401会議室：ホワイトボードとロッカーを調べる', fn: openPuzzle401 },
+      { id: 'puzzle_402', x: 4, z: 7, done: false, repeatable: true, label: '402経理部：大型シュレッダーと破片を調べる', fn: openPuzzle402 },
+      { id: 'cache_403', x: 1, z: 7, done: false, repeatable: false, label: '403資料室：佐伯の社員証と資料箱を調べる', fn: openCache403 },
+      { id: 'puzzle_404', x: 1, z: 13, done: false, repeatable: true, label: '404給湯室：4F補助分電盤を操作する', fn: openPuzzle404 },
+      { id: 'cache_411', x: 12, z: 1, done: false, repeatable: false, label: '411検査室：実験記録と救急箱を調べる', fn: openCache411 },
+      { id: 'vault_412', x: 10, z: 7, done: false, repeatable: true, label: '412薬品庫：電子ロック付き保管ケースを調べる', fn: openVault412 },
+      { id: 'story_413', x: 10, z: 13, done: false, repeatable: true, label: '413宿直室：警備カードキーと機密端末を調べる', fn: openStory413 }
+    ];
+
+    return {
+      started: false, ended: false, passcode,
+      uidSeq: () => uidSeq++,
+      // Solo protagonist
+      hp: 70, maxHp: 70,
+      collection: starterIds.map(id => mkCard(id, true)),
+      relics: [],
+      storyLogs: [
+        { title: 'プロローグ：深夜の封鎖', body: '00:14、東都総合ビル4階の防火シャッターが突如すべて閉鎖された。エレベーターは停止。同僚の佐伯は「4階に残した手がかりを追え」とだけメッセージを残して行方不明になっている。' }
+      ],
+      // Puzzle & story flags
+      flags: {
+        lobbyRead: false,
+        locker401Solved: false,
+        shredderCodeSolved: false,
+        shredderUsesLeft: 2,
+        breakerB_PharmacyOn: false,
+        breakerC_SecurityOff: false,
+        vault412Opened: false,
+        story413Choice: null, // 'truth' | 'escape'
+      },
+      hasKeycard: false, hasCode: false,
+      // Spatial transform
+      x: 7, z: 2, dir: 2,
+      wx: 7.5 * CELL, wz: 2.5 * CELL, yaw: DIR_YAW[2],
+      fromX: 7.5 * CELL, fromZ: 2.5 * CELL, toX: 7.5 * CELL, toZ: 2.5 * CELL,
+      fromYaw: DIR_YAW[2], toYaw: DIR_YAW[2],
+      moveT: 1, moveDur: 0.17, turnT: 1, turnDur: 0.13, bobPhase: 0,
+      lean: 0, leanTarget: 0, glanceYaw: 0, glancePitch: 0,
+      flashlightOn: true, flashPower: 1.0,
+      tapes: 10, glowsticks: 4,
+      placedTapes: [], placedGlows: [], mapMarks: {},
+      visited: new Set(), seen: new Set(),
+      doors, pois, enemies,
+      mapOpen: false, deckOpen: false, eventOpen: false, rewardOpen: false,
+      battle: null,
+      steps: 0, battlesWon: 0, puzzlesSolved: 0, cardsRemoved: 0
+    };
+  }
+
+  STATE = createInitialState();
+
+  function addCardToCollection(cardId, autoEquip = true) {
+    const activeCnt = STATE.collection.filter(c => c.active).length;
+    const shouldEquip = autoEquip && (activeCnt < 20 || CARDS[cardId].type === 'curse');
+    STATE.collection.push({ uid: STATE.uidSeq(), id: cardId, active: shouldEquip });
+    updateTopHud();
+  }
+  function addRelic(relicId) {
+    if (!STATE.relics.includes(relicId)) {
+      STATE.relics.push(relicId);
+      renderRelicsBar();
+    }
+  }
+  function addStoryLog(title, body) {
+    if (!STATE.storyLogs.some(l => l.title === title)) {
+      STATE.storyLogs.push({ title, body });
+    }
+  }
+
+  // =========================================================================
+  // 6. MODERN BUILDING PUZZLES & STORY EVENTS (Rewards = Cards, Relics, Removal!)
+  // =========================================================================
+  function openEventModal(sub, title, htmlBody) {
+    STATE.eventOpen = true;
+    document.getElementById('eventSub').textContent = sub;
+    document.getElementById('eventTitle').textContent = title;
+    document.getElementById('eventBody').innerHTML = htmlBody;
+    const m = document.getElementById('eventModal');
+    m.classList.remove('hidden');
+  }
+  function closeEventModal() {
+    STATE.eventOpen = false;
+    document.getElementById('eventModal').classList.add('hidden');
+    updateObjective();
+    updateTopHud();
+    updateZoneAndContext();
+  }
+
+  function openLobbyStory() {
+    STATE.flags.lobbyRead = true;
+    addStoryLog('佐伯のメッセージ（EVホール）', '「4階は外部から強制封鎖された。警備AIが暴走し、社員の意識残響が廊下を徘徊している。南・非常階段の解除には『413宿直室の警備カードキー』と『402経理部の4桁コード』が必要だ。401会議室のロッカーに俺の護身装備を隠した——暗号のヒントはホワイトボードにある。」');
+    openEventModal('STORY LOG #01', '佐伯の残したタブレット', `
+      <div style="background:#0b111b;border-left:3px solid #38bdf8;padding:12px;border-radius:4px;color:#e2e8f0;">
+        「4階は外部から強制封鎖された。警備AIが暴走し、『残響』が廊下を徘徊している。<br /><br />
+        南・非常階段の解除には<strong>『警備カードキー（東・旧診療棟 413宿直室）』</strong>と<strong>『4桁コード（西オフィス 402経理部）』</strong>が必要だ。<br /><br />
+        まずは<strong>401会議室</strong>のロッカーを開けろ。護身用の装備（固有カード）を入れておいた。番号のヒントはホワイトボードに書いてある。」
+      </div>
+      <div style="font-size:11.5px;color:#94a3b8;">※探索しながら謎を解くと、強力な固有カードやデッキ圧縮（不要カード削除）が手に入ります。</div>
+    `);
+  }
+
+  function useVending(st, poi) {
+    if (poi.uses <= 0) { showToast('自販機の取り出し口は空だ。'); return; }
+    poi.uses--;
+    STATE.hp = Math.min(STATE.maxHp, STATE.hp + 25);
+    sfx.pickup();
+    updateTopHud();
+    showToast(`温かい缶コーヒーを飲んで息を整えた。HP +25！（残り ${poi.uses} 本）`, 3200);
+  }
+
+  // PUZZLE 1: 401 Conference Room Locker (3-digit deduction -> Rare Card + Relic!)
+  function openPuzzle401() {
+    if (STATE.flags.locker401Solved) {
+      openEventModal('401 会議室', '解錠済みの佐伯のロッカー', `
+        <p>ロッカーはすでに開いている。ホワイトボードには「旧診療棟のサーバー室から『残響』が漏れ出している」と殴り書きが残されている。</p>
+      `);
+      return;
+    }
+    openEventModal('PUZZLE #01 — 401 会議室', 'ホワイトボード＆3桁ダイヤルロッカー', `
+      <p>会議室のホワイトボードに、佐伯の筆跡で暗号メモが残されている。</p>
+      <div style="background:#1c2330;border:1px solid #475569;padding:12px;border-radius:6px;color:#f8fafc;">
+        <div style="color:#fcd34d;font-weight:700;margin-bottom:6px;">【ロッカー解除コード：3桁】</div>
+        <div>・1桁目：今閉じ込められているこのフロアの階数（<strong>4</strong>F）</div>
+        <div>・2桁目：緑の誘導灯に書かれた「<strong>非常口</strong>」の漢字の文字数</div>
+        <div>・3桁目：大型シュレッダーがある経理部「40<strong>2</strong>」の末尾の数字</div>
+      </div>
+      <div class="flex items-center" style="gap:8px;margin-top:4px;">
+        <input id="inp401" type="text" maxlength="3" placeholder="3桁の数字" class="mono" style="flex:1;padding:8px 12px;border-radius:5px;border:1px solid #64748b;background:#090d14;color:#fde047;font-size:18px;letter-spacing:0.3em;text-align:center;" />
+        <button id="btnSolve401" style="padding:9px 18px;border-radius:5px;border:none;background:#059669;color:#fff;font-weight:700;">解錠する</button>
+      </div>
+      <div id="msg401" style="font-size:12px;color:#fca5a5;min-height:18px;"></div>
+    `);
+    setTimeout(() => {
+      const btn = document.getElementById('btnSolve401');
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        const v = (document.getElementById('inp401').value || '').trim();
+        if (v === '432') {
+          sfx.puzzleSolved();
+          STATE.flags.locker401Solved = true;
+          STATE.puzzlesSolved++;
+          addCardToCollection('stungun', true);
+          addRelic('tactical_light');
+          addStoryLog('401ロッカーの記録', '佐伯のロッカーから『高圧スタンガン』と『戦術フラッシュライト』を入手。メモには「東都総合ビル4階の裏で、退職者・入院患者の記憶をAIに学習させる極秘実験が行われていた」と記されていた。');
+          document.getElementById('eventBody').innerHTML = `
+            <div style="color:#6ee7b7;font-weight:700;font-size:14px;">★ ダイヤル『432』で解錠成功！</div>
+            <p>中から佐伯の護身装備と報告書を発見した。</p>
+            <div style="background:#0b111a;border:1px solid #10b981;padding:10px;border-radius:6px;display:flex;flex-direction:column;gap:6px;">
+              <div>🃏 固有レアカード獲得：<strong style="color:#fde047;">⚡ 高圧スタンガン</strong>（2コス・14ダメ＋敵を1ターンスタン！）</div>
+              <div>🔦 レリック獲得：<strong style="color:#7dd3fc;">戦術フラッシュライト</strong>（敵が攻撃予定のターン開始時に自動でブロック+4）</div>
+            </div>
+            <p style="font-size:12px;color:#94a3b8;">※デッキに自動編成されました。<span class="keycap">K</span> でいつでも確認できます。</p>
+          `;
+        } else {
+          sfx.beep(false);
+          document.getElementById('msg401').textContent = '番号が違うようだ…（4階 → 4、「非常口」の文字数 → 3、402の末尾 → 2）';
+        }
+      });
+    }, 0);
+  }
+
+  // PUZZLE 2: 402 Accounting Shredder (Reconstruct 4-digit Exit Code + CARD REMOVAL!)
+  function openPuzzle402() {
+    const renderBody = () => {
+      const codeSection = STATE.flags.shredderCodeSolved
+        ? `<div style="background:#062318;border:1px solid #10b981;padding:10px;border-radius:6px;color:#a7f3d0;">✓ 復元済み：南・非常階段の解除コードは <strong class="mono" style="font-size:16px;color:#fde047;">${STATE.passcode}</strong></div>`
+        : `<div style="background:#1c2330;border:1px solid #475569;padding:10px;border-radius:6px;">
+             <div style="color:#fcd34d;font-weight:700;margin-bottom:6px;">【裁断メモの復元パズル（4桁）】</div>
+             <div class="mono" style="font-size:13px;color:#f8fafc;line-height:1.8;">
+               破片A： [ 0 ] [ ? ] [ _ ] [ 9 ]<br />
+               破片B： [ _ ] [ 4 ] [ 1 ] [ _ ]<br />
+               付箋 ：「2桁目は4階の『4』、3桁目は『1』」
+             </div>
+             <div class="flex items-center" style="gap:8px;margin-top:8px;">
+               <input id="inp402" type="text" maxlength="4" placeholder="4桁復元" class="mono" style="flex:1;padding:6px 10px;border-radius:5px;border:1px solid #64748b;background:#090d14;color:#fde047;font-size:16px;letter-spacing:0.25em;text-align:center;" />
+               <button id="btnSolve402" style="padding:7px 14px;border-radius:5px;border:none;background:#059669;color:#fff;font-weight:700;">コード確定</button>
+             </div>
+             <div id="msg402" style="font-size:11.5px;color:#fca5a5;margin-top:4px;"></div>
+           </div>`;
+
+      const removable = STATE.collection.filter(c => CARDS[c.id].type !== 'curse');
+      const shredSection = STATE.flags.shredderUsesLeft > 0 && STATE.collection.filter(c => c.active).length > 8
+        ? `<div style="border-top:1px solid #334155;padding-top:10px;">
+             <div style="color:#7dd3fc;font-weight:700;margin-bottom:4px;">🗑 大型シュレッダー（デッキ圧縮：残り ${STATE.flags.shredderUsesLeft} 回）</div>
+             <div style="font-size:11.5px;color:#94a3b8;margin-bottom:8px;">初期カードなどの不要なカードを1枚選んで永久破棄すると、強いカードを引く確率が上がります。</div>
+             <div class="flex flex-wrap" style="gap:6px;max-height:150px;overflow-y:auto;">
+               ${removable.map(c => `<button data-shred="${c.uid}" class="btn-tac" style="padding:4px 8px;font-size:11px;">🗑 ${CARDS[c.id].name}${c.active ? '' : '(控)'}</button>`).join('')}
+             </div>
+           </div>`
+        : `<div style="border-top:1px solid #334155;padding-top:8px;font-size:11.5px;color:#94a3b8;">大型シュレッダーは満杯（またはデッキ最低枚数8枚）のため使用終了。</div>`;
+
+      document.getElementById('eventBody').innerHTML = codeSection + shredSection;
+
+      const sBtn = document.getElementById('btnSolve402');
+      if (sBtn) {
+        sBtn.addEventListener('click', () => {
+          const v = (document.getElementById('inp402').value || '').trim();
+          if (v === STATE.passcode) {
+            sfx.puzzleSolved();
+            STATE.flags.shredderCodeSolved = true;
+            STATE.hasCode = true;
+            STATE.puzzlesSolved++;
+            addStoryLog('402経理部：解除コード復元', `シュレッダーの破片から南・非常階段の解除コード「${STATE.passcode}」を復元した。これで413宿直室の警備カードキーがあれば脱出できる。`);
+            updateTopHud();
+            renderBody();
+          } else {
+            sfx.beep(false);
+            document.getElementById('msg402').textContent = '破片A『0 _ _ 9』と破片B『_ 4 1 _』を重ね合わせてみよう。';
+          }
+        });
+      }
+      document.querySelectorAll('[data-shred]').forEach(b => {
+        b.addEventListener('click', () => {
+          const uid = +b.dataset.shred;
+          const idx = STATE.collection.findIndex(c => c.uid === uid);
+          if (idx >= 0) {
+            const name = CARDS[STATE.collection[idx].id].name;
+            STATE.collection.splice(idx, 1);
+            STATE.flags.shredderUsesLeft--;
+            STATE.cardsRemoved++;
+            sfx.noiseBurst(0.22, 420, 1.0, 0.28);
+            showToast(`『${name}』をシュレッダーで裁断し、デッキを圧縮した！`, 2800);
+            updateTopHud();
+            renderBody();
+          }
+        });
+      });
+    };
+    openEventModal('PUZZLE #02 — 402 経理部', '大型シュレッダー＆裁断メモ', '');
+    renderBody();
+  }
+
+  // 403 Archive: Saeki's Badge Relic + Story Log
+  function openCache403(st, poi) {
+    poi.done = true;
+    addRelic('saeki_badge');
+    addCardToCollection('analyze', true);
+    addStoryLog('403資料室：社員証と実験報告書', '床に落ちていた『佐伯の社員証』を回収。報告書には「404給湯室の補助分電盤で警備電源(15A)を切れば、中央通路の暴走警備機の装甲を無力化でき、さらに412薬品庫の電子錠を開けられる」と書かれていた。');
+    sfx.pickup();
+    openEventModal('DISCOVERY — 403 資料室', '佐伯の社員証と実験報告書', `
+      <p>散乱したファイルの中から、佐伯の社員証と建物の配線メモを発見した。</p>
+      <div style="background:#0b111a;border:1px solid #38bdf8;padding:10px;border-radius:6px;display:flex;flex-direction:column;gap:6px;">
+        <div>🪪 レリック獲得：<strong style="color:#6ee7b7;">佐伯の社員証</strong>（戦闘勝利ごとにHP +8回復）</div>
+        <div>🃏 カード獲得：<strong style="color:#7dd3fc;">状況分析</strong>（1コス・カード3枚ドロー）</div>
+      </div>
+      <div style="background:#1c2330;padding:10px;border-radius:6px;font-size:12px;">
+        【配線メモ】「<strong>404給湯室の分電盤</strong>で『警備電源』を落とし『412薬品庫』へ電力を回せば、中央の警備機を弱体化しつつ薬品庫のケースを開けられる」
+      </div>
+    `);
+  }
+
+  // PUZZLE 3: 404 Breakroom Breaker Panel (Ampere Allocation Puzzle!)
+  function openPuzzle404() {
+    let swA = true;
+    let swB = STATE.flags.breakerB_PharmacyOn;
+    let swC = !STATE.flags.breakerC_SecurityOff;
+
+    const renderBreaker = () => {
+      const total = (swA ? 10 : 0) + (swB ? 10 : 0) + (swC ? 15 : 0);
+      const over = total > 20;
+      const solved = !over && swB && !swC;
+      document.getElementById('eventBody').innerHTML = `
+        <p>補助電源の最大容量は <strong class="mono" style="color:#fde047;">20A</strong>。ブレーカーを操作して「412薬品庫」へ通電させよう（20Aを超えると落ちる）。</p>
+        <div style="background:#0b111b;border:1px solid ${over ? '#ef4444' : '#334155'};padding:12px;border-radius:6px;display:flex;flex-direction:column;gap:10px;">
+          <div class="flex items-center justify-between">
+            <span>合計電力負荷：<strong class="mono" style="font-size:16px;color:${over ? '#f87171' : '#6ee7b7'};">${total}A / 20A</strong></span>
+            <span style="font-size:11px;color:${over ? '#fca5a5' : '#94a3b8'};">${over ? '⚠ 過負荷！どれかをOFFにしてください' : '正常稼働範囲'}</span>
+          </div>
+          <button id="togA" class="btn-tac ${swA ? 'active-on' : ''}" style="padding:9px 12px;display:flex;justify-content:space-between;"><span>A. 非常照明（10A）</span><strong>${swA ? 'ON' : 'OFF'}</strong></button>
+          <button id="togB" class="btn-tac ${swB ? 'active-green' : ''}" style="padding:9px 12px;display:flex;justify-content:space-between;"><span>B. 412薬品庫 電子ロック解除（10A）</span><strong>${swB ? 'ON' : 'OFF'}</strong></button>
+          <button id="togC" class="btn-tac ${swC ? 'active-on' : ''}" style="padding:9px 12px;display:flex;justify-content:space-between;"><span>C. 中央警備ドローン装甲給電（15A）</span><strong>${swC ? 'ON' : 'OFF'}</strong></button>
+        </div>
+        <button id="btnApplyBreaker" ${over ? 'disabled' : ''} style="padding:9px;border-radius:6px;border:none;background:${solved ? '#059669' : '#334155'};color:#fff;font-weight:700;">
+          ${solved ? 'この配電を確定する（薬品庫解錠＆警備機弱体化！）' : '現在の配電を適用'}
+        </button>
+      `;
+      document.getElementById('togA').onclick = () => { swA = !swA; sfx.beep(true); renderBreaker(); };
+      document.getElementById('togB').onclick = () => { swB = !swB; sfx.beep(true); renderBreaker(); };
+      document.getElementById('togC').onclick = () => { swC = !swC; sfx.beep(true); renderBreaker(); };
+      document.getElementById('btnApplyBreaker').onclick = () => {
+        if (over) return;
+        const newlySolved = !STATE.flags.breakerB_PharmacyOn && swB && !swC;
+        STATE.flags.breakerB_PharmacyOn = swB;
+        STATE.flags.breakerC_SecurityOff = !swC;
+        if (swB && !swC) {
+          sfx.puzzleSolved();
+          if (newlySolved) STATE.puzzlesSolved++;
+          addRelic('breaker_bypass');
+          addStoryLog('404分電盤：配電切替完了', '警備装甲への給電を遮断し、東・旧診療棟の『412薬品庫』の電子ロックを解除した！');
+          showToast('配電切替完了！412薬品庫が解錠され、レリック『配電バイパス制御』を獲得！', 4500);
+          closeEventModal();
+        } else {
+          sfx.beep(true);
+          showToast('配電を更新した。（412薬品庫をONにし、警備給電をOFFにすると良さそうだ）', 3000);
+        }
+      };
+    };
+    openEventModal('PUZZLE #03 — 404 給湯室', '4F 補助分電盤（20A 電力配分）', '');
+    renderBreaker();
+  }
+
+  // 411 Exam Room: Heal + Card
+  function openCache411(st, poi) {
+    poi.done = true;
+    STATE.hp = Math.min(STATE.maxHp, STATE.hp + 20);
+    addCardToCollection('first_aid', true);
+    sfx.pickup();
+    openEventModal('DISCOVERY — 411 検査室', '荒らされた処置台', `
+      <p>救急パックで傷を手当てし（HP +20）、応急処置マニュアルから新しい戦術を習得した。</p>
+      <div style="background:#0b111a;border:1px solid #38bdf8;padding:10px;border-radius:6px;">
+        🃏 カード獲得：<strong style="color:#7dd3fc;">応急止血</strong>（1コス・ブロック6＋HP6回復・廃棄）
+      </div>
+    `);
+  }
+
+  // 412 Pharmacy Vault (Requires 404 Breaker!)
+  function openVault412() {
+    if (!STATE.flags.breakerB_PharmacyOn) {
+      sfx.beep(false);
+      openEventModal('412 薬品庫', '電子ロック付き保管ケース（通電なし）', `
+        <p>ケースのパネルは消灯している。<strong>西オフィス 404給湯室の補助分電盤</strong>から『412薬品庫』へ電力を回せば開けられそうだ。</p>
+      `);
+      return;
+    }
+    if (STATE.flags.vault412Opened) {
+      openEventModal('412 薬品庫', '空の保管ケース', '<p>アドレナリン注射と発炎筒はすでに回収した。</p>');
+      return;
+    }
+    STATE.flags.vault412Opened = true;
+    addCardToCollection('adrenaline', true);
+    addCardToCollection('flare', true);
+    sfx.puzzleSolved();
+    openEventModal('REWARD — 412 薬品庫', '電子保管ケースが開いた！', `
+      <p>分電盤からの通電でロックが解除された！強力なレアカード2枚を手に入れた。</p>
+      <div style="background:#0b111a;border:1px solid #10b981;padding:10px;border-radius:6px;display:flex;flex-direction:column;gap:6px;">
+        <div>🃏 固有レアカード：<strong style="color:#fde047;">💉 アドレナリン</strong>（0コス・エナジー+2＆2枚ドロー！）</div>
+        <div>🃏 カード獲得：<strong style="color:#fca5a5;">非常用発炎筒</strong>（1コス・敵に炎上6を付与）</div>
+      </div>
+    `);
+  }
+
+  // 413 Night Duty: Security Keycard + Narrative Choice (Curse vs Safe!)
+  function openStory413() {
+    if (STATE.flags.story413Choice) {
+      openEventModal('413 宿直室', '警備管理デスク', `
+        <p>警備カードキーは所持している。${STATE.flags.story413Choice === 'truth' ? '機密HDDを懐に収めた——頭に微かなノイズ（監視の残響）が響く。' : '端末は破壊済みだ。さっさと南・非常階段へ向かおう。'}</p>
+      `);
+      return;
+    }
+    STATE.hasKeycard = true;
+    updateTopHud();
+    openEventModal('STORY CHOICE — 413 宿直室', '警備カードキーと機密記憶端末', `
+      <p>デスクの上から<strong style="color:#6ee7b7;">【警備カードキー】</strong>を手に入れた！（すぐ北西の防火扉の閂を外せば南・非常階段へ近道できる）</p>
+      <p>その横で、佐伯が最後にアクセスしていた<strong>『記憶実験の機密HDD』</strong>が赤いランプを点滅させている。抜いて持ち出せば事件の真相を暴けるが、AIの監視信号（呪い）が脳に焼き付く危険がある——どうする？</p>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+        <button id="chTruth" class="btn-tac" style="padding:11px 12px;text-align:left;border-color:rgba(248,113,113,0.65);">
+          <strong style="color:#fde047;">A. 機密HDDを抜き取る（真相ルート）</strong><br />
+          <span style="font-size:11px;color:#cbd5e1;">強力カード『💾 強制オーバーライド（1コス・24ダメ＆装甲破壊）』獲得 ／ 代償に呪い『👁 監視の残響』がデッキに混ざる</span>
+        </button>
+        <button id="chSafe" class="btn-tac" style="padding:11px 12px;text-align:left;border-color:rgba(52,211,153,0.65);">
+          <strong style="color:#6ee7b7;">B. 端末を破壊してカードキーだけ持つ（生還優先）</strong><br />
+          <span style="font-size:11px;color:#cbd5e1;">HP +20回復 ＆ 防御カード『🛡 防火シャッター（1コス・ブロック16＋次ターンエナジー+1）』獲得</span>
+        </button>
+      </div>
+    `);
+    setTimeout(() => {
+      document.getElementById('chTruth').onclick = () => {
+        STATE.flags.story413Choice = 'truth';
+        addCardToCollection('override', true);
+        addCardToCollection('curse_echo', true);
+        addStoryLog('413宿直室：機密HDDを奪取', '佐伯が集めた極秘実験の証拠HDDを持ち出した。頭の中に『監視の残響』が響くが、これを外へ持ち出せばすべてを暴ける。');
+        sfx.alertSting();
+        showToast('『強制オーバーライド』獲得！だが呪い『監視の残響』がデッキに刻まれた……', 4500);
+        closeEventModal();
+      };
+      document.getElementById('chSafe').onclick = () => {
+        STATE.flags.story413Choice = 'escape';
+        STATE.hp = Math.min(STATE.maxHp, STATE.hp + 20);
+        addCardToCollection('shutter', true);
+        addStoryLog('413宿直室：機密端末を破壊', '危険な記憶端末を破壊し、警備カードキーだけを持って脱出を決断した。');
+        sfx.puzzleSolved();
+        showToast('端末を破壊しHP+20回復！『防火シャッター』を獲得した。', 4000);
+        closeEventModal();
+      };
+    }, 0);
+  }
+
+  // South Exit Keypad Event
+  function openExitKeypad() {
+    openEventModal('EMERGENCY EXIT LOCK', '南・非常階段 電気錠', `
+      <div class="flex items-center justify-between" style="background:#0b111a;border:1px solid #334155;padding:9px 12px;border-radius:6px;">
+        <span>警備カードキー</span>
+        <strong style="color:${STATE.hasKeycard ? '#4ade80' : '#f87171'};">${STATE.hasKeycard ? '認証済（所持）' : '未所持（413宿直室）'}</strong>
+      </div>
+      <p style="font-size:12px;">402経理部のシュレッダーから復元した4桁の解除コードを入力してください。</p>
+      <div class="flex items-center" style="gap:8px;">
+        <input id="inpExit" type="text" maxlength="4" placeholder="4桁コード" class="mono" value="${STATE.hasCode ? STATE.passcode : ''}" style="flex:1;padding:8px 12px;border-radius:5px;border:1px solid #64748b;background:#090d14;color:#4ade80;font-size:20px;letter-spacing:0.35em;text-align:center;" />
+        <button id="btnUnlockExit" style="padding:10px 18px;border-radius:5px;border:none;background:#059669;color:#fff;font-weight:800;">解除</button>
+      </div>
+      <div id="msgExit" style="font-size:12px;color:#fca5a5;min-height:18px;"></div>
+    `);
+    setTimeout(() => {
+      document.getElementById('btnUnlockExit').onclick = () => {
+        if (!STATE.hasKeycard) { sfx.beep(false); document.getElementById('msgExit').textContent = '警備カードキーが必要です（東・旧診療棟 413宿直室）。'; return; }
+        const v = (document.getElementById('inpExit').value || '').trim();
+        if (v === STATE.passcode) {
+          sfx.puzzleSolved();
+          closeEventModal();
+          triggerEnd(true);
+        } else {
+          sfx.beep(false);
+          document.getElementById('msgExit').textContent = 'コード不一致！（402経理部のシュレッダー破片を復元しよう）';
+        }
+      };
+    }, 0);
+  }
+
+  // =========================================================================
+  // 7. AUTO-MAP (STRUCTURE ONLY) & EXPLORATION MOVEMENT
+  // =========================================================================
+  const mapCanvas = document.getElementById('mapCanvas'), mapCtx = mapCanvas.getContext('2d');
+  const miniCanvas = document.getElementById('minimapCanvas'), miniCtx = miniCanvas.getContext('2d');
+
+  function canPassTile(x, z) {
+    const ch = tileAt(x, z);
+    if (ch === '#') return false;
+    if (isDoorTile(ch)) { const d = STATE.doors[`${x},${z}`]; return d && d.open; }
+    return true;
+  }
+
+  function revealAroundPlayer() {
+    const px = STATE.x, pz = STATE.z;
+    const ms = (x, z) => { if (x>=0 && z>=0 && x<MAP_W && z<MAP_H) STATE.seen.add(`${x},${z}`); };
+    STATE.visited.add(`${px},${pz}`); ms(px, pz);
+    for (let d = 0; d < 4; d++) {
+      const nx = px + DX[d], nz = pz + DZ[d]; ms(nx, nz);
+      if (canPassTile(nx, nz)) for (let d2 = 0; d2 < 4; d2++) { const wx = nx+DX[d2], wz = nz+DZ[d2]; if (isWall(wx,wz) || isDoorTile(tileAt(wx,wz))) ms(wx,wz); }
+    }
+    const rng = STATE.flashlightOn ? 4 : 2;
+    let cx = px, cz = pz;
+    for (let s = 1; s <= rng; s++) {
+      cx += DX[STATE.dir]; cz += DZ[STATE.dir]; ms(cx, cz);
+      if (isWall(cx, cz)) break;
+      ms(cx + DX[(STATE.dir+3)%4], cz + DZ[(STATE.dir+3)%4]);
+      ms(cx + DX[(STATE.dir+1)%4], cz + DZ[(STATE.dir+1)%4]);
+      if (isDoorTile(tileAt(cx, cz))) { const dr = STATE.doors[`${cx},${cz}`]; if (!dr || !dr.open) break; }
+    }
+  }
+  revealAroundPlayer();
+
+  function drawMapCell(g, x, z, px, py, sz, isMini) {
+    const k = `${x},${z}`;
+    if (!STATE.seen.has(k)) {
+      if (!isMini) { g.fillStyle = '#0c121c'; g.fillRect(px, py, sz, sz); g.strokeStyle = 'rgba(148,163,184,0.06)'; g.strokeRect(px, py, sz, sz); }
+      return;
+    }
+    const ch = tileAt(x, z), vis = STATE.visited.has(k);
+    if (ch === '#') { g.fillStyle = isMini ? '#475569' : '#334155'; g.fillRect(px, py, sz + 0.5, sz + 0.5); return; }
+    g.fillStyle = ch === '.' ? (vis ? '#33465e' : '#212e3f') : (ch === ',' ? (vis ? '#2b4c42' : '#1c332c') : (vis ? '#3f454e' : '#282d35'));
+    g.fillRect(px, py, sz, sz);
+    g.strokeStyle = 'rgba(148,163,184,0.16)'; g.strokeRect(px + 0.5, py + 0.5, sz - 1, sz - 1);
+    if (x === 7 && z === 13) { g.fillStyle = '#22c55e'; g.fillRect(px + 2, py + sz - 4, sz - 4, 4); }
+    if (isDoorTile(ch)) {
+      const dr = STATE.doors[k], ns = dr ? dr.ns : (!isWall(x,z-1) && !isWall(x,z+1));
+      if (dr && dr.open) {
+        g.fillStyle = 'rgba(148,163,184,0.45)';
+        if (ns) { g.fillRect(px+1, py+sz/2-1.5, 4, 3); g.fillRect(px+sz-5, py+sz/2-1.5, 4, 3); }
+        else { g.fillRect(px+sz/2-1.5, py+1, 3, 4); g.fillRect(px+sz/2-1.5, py+sz-5, 3, 4); }
+      } else {
+        g.fillStyle = (dr && dr.locked) ? '#ef4444' : (ch === 'd' ? '#cbd5e1' : '#f97316');
+        const th = isMini ? 3 : 5;
+        if (ns) g.fillRect(px+2, py+sz/2-th/2, sz-4, th); else g.fillRect(px+sz/2-th/2, py+2, th, sz-4);
+      }
+    }
+    if (STATE.placedTapes.some(t => t.gx === x && t.gz === z)) { g.fillStyle = '#fde047'; const s = isMini ? 3.5 : 6; g.fillRect(px+2, py+2, s, s); }
+    if (STATE.placedGlows.some(gl => gl.gx === x && gl.gz === z)) { g.fillStyle = '#34d399'; g.beginPath(); g.arc(px+sz-(isMini?4:7), py+sz-(isMini?4:7), isMini?2.5:4, 0, Math.PI*2); g.fill(); }
+    const mk = STATE.mapMarks[k];
+    if (mk) {
+      g.textAlign='center'; g.textBaseline='middle'; g.font=`bold ${isMini?11:18}px sans-serif`;
+      g.fillStyle = mk===1 ? '#38bdf8' : (mk===2 ? '#f87171' : '#fde047');
+      g.fillText(mk===1 ? '●' : (mk===2 ? '×' : '★'), px+sz/2, py+sz/2);
+      g.textBaseline='alphabetic';
+    }
+  }
+  function drawPlayerArrow(g, cx, cy, r) {
+    g.save(); g.translate(cx, cy); g.rotate(-STATE.yaw);
+    g.fillStyle = STATE.flashlightOn ? 'rgba(253,224,71,0.2)' : 'rgba(148,163,184,0.12)';
+    g.beginPath(); g.moveTo(0,0); g.arc(0,0,r*2.4,-Math.PI*0.72,-Math.PI*0.28); g.closePath(); g.fill();
+    g.fillStyle = '#38bdf8'; g.strokeStyle = '#f8fafc'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(0,-r); g.lineTo(r*0.72,r*0.75); g.lineTo(0,r*0.35); g.lineTo(-r*0.72,r*0.75); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+  }
+  function drawMinimap() {
+    const W = miniCanvas.width, H = miniCanvas.height, g = miniCtx;
+    g.fillStyle = '#070b12'; g.fillRect(0, 0, W, H);
+    const sz = W / 9, pgx = STATE.wx / CELL, pgz = STATE.wz / CELL;
+    const ox = W/2 - pgx*sz, oy = H/2 - pgz*sz;
+    for (let z = Math.max(0, Math.floor(pgz-6)); z <= Math.min(MAP_H-1, Math.ceil(pgz+6)); z++)
+      for (let x = Math.max(0, Math.floor(pgx-6)); x <= Math.min(MAP_W-1, Math.ceil(pgx+6)); x++)
+        drawMapCell(g, x, z, ox + x*sz, oy + z*sz, sz, true);
+    drawPlayerArrow(g, W/2, H/2, 6.5);
+    document.getElementById('miniCompass').textContent = DIR_NAMES[STATE.dir];
+  }
+  function drawFullMap() {
+    const W = mapCanvas.width, H = mapCanvas.height, pad = 30, sz = (W - pad*2) / MAP_W, g = mapCtx;
+    g.fillStyle = '#090e17'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#334155'; g.lineWidth = 2; g.strokeRect(10, 10, W-20, H-20);
+    g.fillStyle = '#cbd5e1'; g.font = 'bold 13px sans-serif'; g.textAlign = 'right'; g.fillText('↑ 北 (N)', W-22, 24);
+    g.textAlign = 'left'; g.fillText('4F オートマップ（敵・アイテム非表示）', 20, 24);
+    for (let z = 0; z < MAP_H; z++) for (let x = 0; x < MAP_W; x++) drawMapCell(g, x, z, pad+x*sz, pad+z*sz, sz, false);
+    const lbs = [
+      {gx:7,gz:2,x:7.5,z:1.5,t:'EVホール',c:'#e2e8f0'},{gx:1,gz:2,x:2.2,z:1.8,t:'401 会議室',c:'#93c5fd'},
+      {gx:4,gz:7,x:4.1,z:7.6,t:'402 経理部',c:'#93c5fd'},{gx:1,gz:8,x:1.5,z:9.5,t:'403 資料室',c:'#93c5fd'},
+      {gx:2,gz:13,x:2.4,z:13.6,t:'404 給湯室',c:'#93c5fd'},{gx:12,gz:1,x:12.5,z:1.8,t:'411 検査室',c:'#6ee7b7'},
+      {gx:11,gz:7,x:11.4,z:7.6,t:'412 薬品庫',c:'#6ee7b7'},{gx:11,gz:13,x:12.0,z:13.6,t:'413 宿直室',c:'#6ee7b7'},
+      {gx:7,gz:13,x:7.5,z:13.7,t:'非常階段 EXIT',c:'#4ade80'}
+    ];
+    for (const lb of lbs) {
+      if (!STATE.seen.has(`${lb.gx},${lb.gz}`)) continue;
+      const lx = pad + lb.x*sz, ly = pad + lb.z*sz;
+      g.font = 'bold 12px sans-serif'; const tw = g.measureText(lb.t).width + 8;
+      g.fillStyle = 'rgba(9,14,23,0.84)'; g.fillRect(lx-tw/2, ly-11, tw, 15);
+      g.fillStyle = lb.c; g.textAlign = 'center'; g.fillText(lb.t, lx, ly);
+    }
+    drawPlayerArrow(g, pad + (STATE.wx/CELL)*sz, pad + (STATE.wz/CELL)*sz, 10);
+  }
+  mapCanvas.addEventListener('click', (ev) => {
+    const r = mapCanvas.getBoundingClientRect(), pad = 30, sz = (mapCanvas.width - pad*2) / MAP_W;
+    const gx = Math.floor(((ev.clientX - r.left) * mapCanvas.width / r.width - pad) / sz);
+    const gz = Math.floor(((ev.clientY - r.top) * mapCanvas.height / r.height - pad) / sz);
+    if (gx<0 || gz<0 || gx>=MAP_W || gz>=MAP_H || isWall(gx,gz)) return;
+    const k = `${gx},${gz}`; STATE.mapMarks[k] = ((STATE.mapMarks[k]||0)+1)%4; if (!STATE.mapMarks[k]) delete STATE.mapMarks[k];
+    drawFullMap();
+  });
+
+  function isModalBlocked() { return !STATE.started || STATE.ended || STATE.battle || STATE.mapOpen || STATE.deckOpen || STATE.eventOpen || STATE.rewardOpen; }
+  function shortestAngleDiff(a, b) { let d=(b-a)%(Math.PI*2); if(d>Math.PI)d-=Math.PI*2; if(d<-Math.PI)d+=Math.PI*2; return d; }
+
+  function tryMove(deltaDir) {
+    if (isModalBlocked() || STATE.moveT < 1 || STATE.turnT < 1) return;
+    const md = (STATE.dir + deltaDir + 4) % 4, nx = STATE.x + DX[md], nz = STATE.z + DZ[md];
+    STATE.leanTarget = 0; STATE.glanceYaw = 0; STATE.glancePitch = 0;
+    if (deltaDir === 0 && isDoorTile(tileAt(nx, nz))) {
+      const dr = STATE.doors[`${nx},${nz}`];
+      if (dr && !dr.open) { interactDoor(dr); return; }
+    }
+    if (deltaDir === 0 && nx === 7 && nz === 14) { openExitKeypad(); return; }
+    if (!canPassTile(nx, nz)) { sfx.noiseBurst(0.05, 180, 1.5, 0.14); return; }
+    STATE.fromX = STATE.wx; STATE.fromZ = STATE.wz;
+    STATE.x = nx; STATE.z = nz;
+    STATE.toX = (nx + 0.5) * CELL; STATE.toZ = (nz + 0.5) * CELL;
+    STATE.moveT = 0; STATE.steps++;
+    sfx.footstep(zoneAt(nx, nz));
+    revealAroundPlayer();
+    updateZoneAndContext();
+
+    const hit = STATE.enemies.find(e => e.alive && e.x === nx && e.z === nz);
+    if (hit) { startBattle(hit, !STATE.flashlightOn || hit.dir === md); return; }
+    advanceEnemies(1);
+  }
+  function tryTurn(d) {
+    if (isModalBlocked() || STATE.turnT < 1 || STATE.moveT < 1) return;
+    STATE.leanTarget = 0; STATE.glanceYaw = 0; STATE.glancePitch = 0;
+    STATE.dir = (STATE.dir + d + 4) % 4;
+    STATE.fromYaw = STATE.yaw; STATE.toYaw = STATE.yaw + shortestAngleDiff(STATE.yaw, DIR_YAW[STATE.dir]);
+    STATE.turnT = 0;
+    revealAroundPlayer(); updateZoneAndContext();
+  }
+  function interactDoor(dr) {
+    if (dr.locked) {
+      if (STATE.x > dr.x) {
+        dr.locked = false; dr.open = true; dr.targetAngle = Math.PI * 0.47;
+        sfx.doorOpen(true); revealAroundPlayer();
+        showToast('重い閂を外し、中央通路へのショートカットを開通した！', 4000);
+        advanceEnemies(1, true);
+      } else {
+        sfx.beep(false);
+        showToast('向こう側から閂が掛かっている（東・旧診療棟側から開けられる）。', 3400);
+      }
+      updateZoneAndContext(); return;
+    }
+    dr.open = !dr.open; dr.targetAngle = dr.open ? Math.PI * 0.47 : 0;
+    const heavy = dr.type !== 'd';
+    sfx.doorOpen(heavy); revealAroundPlayer();
+    showToast(dr.open ? (heavy ? '重い防火扉を開けた。' : '扉を開けた。') : '扉を閉めた。', 1800);
+    advanceEnemies(1, heavy && dr.open);
+    updateZoneAndContext();
+  }
+  function performContextAction() {
+    if (isModalBlocked()) return;
+    const fx = STATE.x + DX[STATE.dir], fz = STATE.z + DZ[STATE.dir];
+    if (STATE.x === 7 && STATE.z === 13 && STATE.dir === 2) { openExitKeypad(); return; }
+    const poi = STATE.pois.find(p => (!p.done || p.repeatable) && ((p.x === STATE.x && p.z === STATE.z) || (p.x === fx && p.z === fz)));
+    if (poi) { poi.fn(STATE, poi); updateZoneAndContext(); return; }
+    const dr = STATE.doors[`${fx},${fz}`];
+    if (dr) { interactDoor(dr); return; }
+    showToast('耳を澄ませて周囲の気配を探った……', 1800);
+    advanceEnemies(1, false, true);
+  }
+  function advanceEnemies(steps = 1, loud = false, forceCue = false) {
+    let closest = null, best = 999;
+    for (let s = 0; s < steps; s++) {
+      for (const e of STATE.enemies) {
+        if (!e.alive) continue;
+        if (e.isBoss) {
+          const d = Math.abs(e.x - STATE.x) + Math.abs(e.z - STATE.z);
+          if (d < best) { best = d; closest = e; }
+          continue;
+        }
+        const dist = Math.abs(e.x - STATE.x) + Math.abs(e.z - STATE.z);
+        const vr = STATE.flashlightOn ? 4 : 2;
+        const straight = (e.x === STATE.x || e.z === STATE.z);
+        if ((dist <= vr && straight) || (loud && dist <= 5)) e.alert = 3;
+        else if (e.alert > 0) e.alert--;
+        let nx = e.x, nz = e.z;
+        if (e.alert > 0) {
+          const opts = [0,1,2,3].map(d => ({ d, x: e.x+DX[d], z: e.z+DZ[d], sc: Math.abs(e.x+DX[d]-STATE.x)+Math.abs(e.z+DZ[d]-STATE.z) }))
+            .filter(o => canPassTile(o.x, o.z) && !STATE.enemies.some(o2 => o2 !== e && o2.alive && o2.x === o.x && o2.z === o.z));
+          opts.sort((a,b) => a.sc - b.sc);
+          if (opts.length && opts[0].sc <= dist) { nx = opts[0].x; nz = opts[0].z; e.dir = opts[0].d; }
+        } else {
+          const ni = (e.pIdx + 1) % e.patrol.length, [tx, tz] = e.patrol[ni];
+          if (canPassTile(tx, tz)) {
+            if (tx>e.x) e.dir=1; else if (tx<e.x) e.dir=3; else if (tz>e.z) e.dir=2; else e.dir=0;
+            nx = tx; nz = tz; e.pIdx = ni;
+          }
+        }
+        e.x = nx; e.z = nz;
+        const nd = Math.abs(e.x - STATE.x) + Math.abs(e.z - STATE.z);
+        if (nd < best) { best = nd; closest = e; }
+        if (e.x === STATE.x && e.z === STATE.z && !STATE.battle) { startBattle(e, false); return; }
+      }
+    }
+    if (closest && best <= (forceCue ? 8 : 5)) {
+      const dx = closest.x - STATE.x, dz = closest.z - STATE.z;
+      const fx = DX[STATE.dir], fz = DZ[STATE.dir], rx = -fz, rz = fx;
+      const fDot = dx*fx + dz*fz, rDot = dx*rx + dz*rz;
+      sfx.enemyStep(Math.max(-1, Math.min(1, rDot / Math.max(1, Math.hypot(dx, dz)))), best);
+      const dirStr = Math.abs(rDot) > Math.abs(fDot)*0.7 ? (rDot>0 ? (fDot>=0?'右前方':'右後方') : (fDot>=0?'左前方':'左後方')) : (fDot>=0?'前方':'背後');
+      const dStr = best <= 2 ? 'すぐ間近' : (best <= 4 ? '数メートル先' : '遠く');
+      showSoundCue(`${closest.alert>0?'【気づかれた！】':''}${dirStr}・${dStr}から${closest.soundDesc}……`);
+      document.getElementById('mapDangerAlert').classList.toggle('hidden', best > 3);
+    } else {
+      document.getElementById('mapDangerAlert').classList.add('hidden');
+      if (forceCue) showSoundCue('近くに敵の気配はない。');
+    }
+  }
+
+  // =========================================================================
+  // 8. SLAY THE SPIRE SOLO DECKBUILDER COMBAT ENGINE & DEDICATED BATTLE SCENE
+  // =========================================================================
+  const battleCanvas = document.getElementById('battleCanvas'), battleCtx = battleCanvas.getContext('2d');
+  const battleDust = Array.from({ length: 26 }, () => ({ x: Math.random(), y: Math.random(), r: 1 + Math.random()*1.6, vx: (Math.random()-0.5)*0.014, vy: -0.008-Math.random()*0.012, a: 0.16+Math.random()*0.32 }));
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+    return arr;
+  }
+
+  function buildCardEl(cardId, opts = {}) {
+    const def = CARDS[cardId];
+    const el = document.createElement('button');
+    el.className = `game-card type-${def.type} ${opts.playable ? 'playable' : (opts.unplayable ? 'unplayable' : '')}`;
+    const costTxt = def.cost < 0 ? '×' : def.cost;
+    const typeLabel = def.type === 'attack' ? 'ATTACK' : (def.type === 'skill' ? 'SKILL' : (def.type === 'power' ? 'POWER' : 'CURSE'));
+    el.innerHTML = `
+      <div class="card-cost ${def.cost < 0 ? 'cost-x' : ''}">${costTxt}</div>
+      ${opts.keyNum ? `<span class="card-key mono">[${opts.keyNum}]</span>` : ''}
+      <div>
+        <div class="card-type-pill">${typeLabel}</div>
+        <div class="card-title">${def.name}</div>
+        <div class="card-desc">${def.desc}</div>
+      </div>
+      <div class="card-tag">${def.exhaust ? '※廃棄' : (def.rare ? '★固有レア' : (opts.badge || ''))}</div>
+    `;
+    return el;
+  }
+
+  function addBattlePopup(text, color = '#f8fafc', big = false) {
+    if (!STATE.battle) return;
+    STATE.battle.popups.push({ text, color, big, x: 0.5 + (Math.random()-0.5)*0.14, y: 0.40 + (Math.random()-0.5)*0.06, life: 1.0 });
+  }
+  function triggerBattleVfx(type) {
+    if (!STATE.battle) return;
+    const a = STATE.battle.anim;
+    if (type === 'hit') { a.hitT = 1; a.slashT = 1; a.slashCrit = false; }
+    else if (type === 'crit') { a.hitT = 1; a.slashT = 1; a.slashCrit = true; }
+    else if (type === 'lunge') { a.lungeT = 1; }
+    else if (type === 'block') { a.parryT = 1; }
+    else if (type === 'heal') { a.healT = 1; }
+    else if (type === 'die') { a.dieT = 0.01; }
+  }
+  function battleLog(msg) {
+    if (!STATE.battle) return;
+    STATE.battle.log.push(msg);
+    if (STATE.battle.log.length > 20) STATE.battle.log.shift();
+    const el = document.getElementById('battleLog');
+    el.innerHTML = STATE.battle.log.map(l => `<div>${l}</div>`).join('');
+    el.scrollTop = el.scrollHeight;
+  }
+  function flashBattle(color) {
+    const fl = document.getElementById('battleFlashOverlay');
+    fl.style.background = color; fl.style.opacity = '0.52';
+    setTimeout(() => { fl.style.opacity = '0'; }, 160);
+    const ov = document.getElementById('battleOverlay');
+    ov.classList.remove('screen-shake'); void ov.offsetWidth; ov.classList.add('screen-shake');
+  }
+
+  function startBattle(enemy, ambush = false) {
+    sfx.alertSting();
+    STATE.leanTarget = 0;
+    const activeDeck = shuffle(STATE.collection.filter(c => c.active).map(c => ({ uid: c.uid, id: c.id })));
+    const startArmor = (enemy.id === 'e2' && STATE.flags.breakerC_SecurityOff) ? 0 : (enemy.startArmor || 0);
+
+    STATE.battle = {
+      enemy, zone: zoneAt(STATE.x, STATE.z), zoneName: zoneLabelAt(STATE.x, STATE.z),
+      turn: 0, energy: 3, maxEnergy: 3, nextTurnBonusEnergy: 0,
+      block: 0, pWeak: 0, pVuln: 0, pFocus: 0, pTurnBlock: 0,
+      eBlock: startArmor, eWeak: 0, eVuln: 0, eBurn: 0, eStun: ambush ? 1 : 0, eBonusAtk: 0,
+      intentIdx: 0,
+      drawPile: activeDeck, hand: [], discardPile: [], exhaustPile: [],
+      busy: true, log: [], popups: [],
+      anim: { hitT: 0, slashT: 0, slashCrit: false, lungeT: 0, parryT: 0, healT: 0, dieT: 0 }
+    };
+
+    // Hide exploration HUD & show Encounter Cut-In
+    stopSwipe(false);
+    document.getElementById('exploreHeader').classList.add('hidden');
+    document.getElementById('exploreHud').classList.add('hidden');
+    document.getElementById('promptWrap').classList.add('hidden');
+    document.getElementById('minimapWrap').classList.add('hidden');
+
+    const tr = document.getElementById('encounterTransition');
+    const bn = document.getElementById('encounterBanner');
+    const sub = document.getElementById('encounterSub');
+    const ttl = document.getElementById('encounterTitle');
+    if (ambush) {
+      bn.style.background = 'rgba(2,44,34,0.88)'; bn.style.borderColor = 'rgba(52,211,153,0.6)';
+      sub.style.color = '#6ee7b7'; sub.textContent = 'PREEMPTIVE STRIKE'; ttl.textContent = '⚡ 奇襲成功 — AMBUSH';
+    } else if (enemy.isBoss) {
+      bn.style.background = 'rgba(69,10,10,0.92)'; bn.style.borderColor = 'rgba(250,204,21,0.75)';
+      sub.style.color = '#fde047'; sub.textContent = 'SECURITY LOCKDOWN GUARDIAN'; ttl.textContent = '⚠ 隔壁守衛 — BOSS';
+    } else {
+      bn.style.background = 'rgba(69,10,10,0.85)'; bn.style.borderColor = 'rgba(239,68,68,0.6)';
+      sub.style.color = '#fca5a5'; sub.textContent = 'HOSTILE CONTACT'; ttl.textContent = '⚠ 接触 — ENCOUNTER';
+    }
+    tr.style.opacity = '1'; tr.classList.remove('hidden');
+
+    document.getElementById('battleOverlay').classList.remove('hidden');
+    document.getElementById('battleZoneTxt').textContent = STATE.battle.zoneName;
+    document.getElementById('btnBattleFlee').disabled = !!enemy.isBoss;
+
+    battleLog(ambush ? `【奇襲成功！】${enemy.name} の不意を突いた！1ターン行動不能！` : `${enemy.name} が暗がりから立ちはだかった！`);
+    if (enemy.id === 'e2' && STATE.flags.breakerC_SecurityOff) battleLog('⚡ 404分電盤の遮断により、警備機の初期装甲が無力化されている！');
+
+    startPlayerTurn();
+    setTimeout(() => {
+      tr.style.opacity = '0';
+      setTimeout(() => {
+        tr.classList.add('hidden');
+        if (STATE.battle) { STATE.battle.busy = false; renderBattleUI(); }
+      }, 240);
+    }, 440);
+  }
+
+  function drawCards(n) {
+    const b = STATE.battle; if (!b) return;
+    for (let i = 0; i < n; i++) {
+      if (b.hand.length >= 8) break;
+      if (b.drawPile.length === 0) {
+        if (b.discardPile.length === 0) break;
+        b.drawPile = shuffle(b.discardPile);
+        b.discardPile = [];
+      }
+      b.hand.push(b.drawPile.pop());
+    }
+  }
+
+  function currentIntent() {
+    const b = STATE.battle;
+    if (b.eStun > 0) return { type: 'stun', label: '💫 スタン（行動不能）' };
+    return b.enemy.intents[b.intentIdx % b.enemy.intents.length];
+  }
+
+  function startPlayerTurn() {
+    const b = STATE.battle; if (!b) return;
+    b.turn++;
+    b.block = b.pTurnBlock;
+    b.energy = b.maxEnergy + b.nextTurnBonusEnergy;
+    b.nextTurnBonusEnergy = 0;
+
+    // Relic triggers!
+    const intent = currentIntent();
+    if (STATE.relics.includes('tactical_light') && (intent.type === 'atk' || intent.type === 'multi' || intent.type === 'heavy' || intent.type === 'blk_atk' || intent.type === 'debuff_atk')) {
+      b.block += 4;
+      battleLog('🔦 戦術フラッシュライト発動：ブロック +4');
+    }
+    const extraDraw = (b.turn === 1 && STATE.relics.includes('breaker_bypass')) ? 1 : 0;
+    drawCards(5 + extraDraw);
+    renderBattleUI();
+  }
+
+  function calcPlayerDmg(raw) {
+    const b = STATE.battle;
+    let d = raw + b.pFocus;
+    if (b.pWeak > 0) d = Math.floor(d * 0.75);
+    if (b.eVuln > 0) d = Math.floor(d * 1.5);
+    return Math.max(1, d);
+  }
+
+  function dealDamageToEnemy(dmg, breakBlock = false) {
+    const b = STATE.battle;
+    if (breakBlock && b.eBlock > 0) { b.eBlock = 0; battleLog('💥 敵の装甲を完全破壊！'); }
+    let rem = dmg;
+    if (b.eBlock > 0) {
+      const blocked = Math.min(b.eBlock, rem);
+      b.eBlock -= blocked; rem -= blocked;
+    }
+    b.enemy.hp = Math.max(0, b.enemy.hp - rem);
+    return rem;
+  }
+
+  function playHandCard(idx) {
+    const b = STATE.battle;
+    if (!b || b.busy) return;
+    const cardObj = b.hand[idx];
+    if (!cardObj) return;
+    const def = CARDS[cardObj.id];
+    if (def.unplayable || def.cost > b.energy) { sfx.beep(false); return; }
+
+    b.energy -= def.cost;
+    b.hand.splice(idx, 1);
+    sfx.cardPlay(def.type);
+
+    if (def.block) {
+      b.block += def.block;
+      triggerBattleVfx('block');
+      addBattlePopup(`🛡 +${def.block}`, '#7dd3fc', false);
+    }
+    if (def.dmg || def.useBlockAsDmg) {
+      const hits = def.hits || 1;
+      const base = def.useBlockAsDmg ? Math.max(1, b.block) : def.dmg;
+      let totalHpDmg = 0;
+      for (let h = 0; h < hits; h++) {
+        const d = calcPlayerDmg(base);
+        totalHpDmg += dealDamageToEnemy(d, def.breakBlock && h === 0);
+      }
+      const isBig = totalHpDmg >= 14;
+      triggerBattleVfx(isBig ? 'crit' : 'hit');
+      addBattlePopup(hits > 1 ? `-${totalHpDmg} (${hits}Hit)` : `-${totalHpDmg}`, isBig ? '#fde047' : '#f8fafc', isBig);
+      flashBattle(isBig ? 'rgba(250,204,21,0.45)' : 'rgba(255,255,255,0.22)');
+      battleLog(`『${def.name}』！${b.enemy.name} に ${totalHpDmg} ダメージ！`);
+    } else {
+      battleLog(`『${def.name}』を使用！`);
+    }
+
+    if (def.weak) { b.eWeak += def.weak; addBattlePopup(`脱力+${def.weak}`, '#a7f3d0', false); }
+    if (def.vuln) { b.eVuln += def.vuln; addBattlePopup(`脆弱+${def.vuln}`, '#fca5a5', false); }
+    if (def.burn) { b.eBurn += def.burn; addBattlePopup(`炎上+${def.burn}`, '#fb923c', false); }
+    if (def.stun) { b.eStun = 1; addBattlePopup('STUN!', '#38bdf8', true); }
+    if (def.bonusEnergyIfDebuff && (b.eWeak > 0 || b.eVuln > 0)) { b.energy += 1; addBattlePopup('⚡+1', '#fde047', false); }
+    if (def.gainEnergy) { b.energy += def.gainEnergy; addBattlePopup(`⚡+${def.gainEnergy}`, '#fde047', false); }
+    if (def.nextEnergy) b.nextTurnBonusEnergy += def.nextEnergy;
+    if (def.heal) { STATE.hp = Math.min(STATE.maxHp, STATE.hp + def.heal); triggerBattleVfx('heal'); addBattlePopup(`HP +${def.heal}`, '#4ade80', false); }
+    if (def.powerBlock) b.pTurnBlock += def.powerBlock;
+    if (def.powerFocus) b.pFocus += def.powerFocus;
+    if (def.draw) drawCards(def.draw);
+
+    if (def.exhaust || def.type === 'power') b.exhaustPile.push(cardObj);
+    else b.discardPile.push(cardObj);
+
+    if (b.enemy.hp <= 0) {
+      b.busy = true;
+      b.enemy.alive = false;
+      STATE.battlesWon++;
+      triggerBattleVfx('die');
+      battleLog(`★ ${b.enemy.name} を撃破した！`);
+      if (STATE.relics.includes('saeki_badge')) {
+        STATE.hp = Math.min(STATE.maxHp, STATE.hp + 8);
+        battleLog('🪪 佐伯の社員証：戦闘勝利で HP +8 回復！');
+      }
+      renderBattleUI();
+      setTimeout(() => endBattle(true, b.enemy.isBoss), 950);
+      return;
+    }
+    renderBattleUI();
+  }
+
+  function endPlayerTurn() {
+    const b = STATE.battle;
+    if (!b || b.busy) return;
+    b.busy = true;
+
+    // Curse end-of-turn triggers in hand!
+    for (const c of b.hand) {
+      const def = CARDS[c.id];
+      if (def.endTurnSelfDmg) {
+        STATE.hp = Math.max(0, STATE.hp - def.endTurnSelfDmg);
+        battleLog(`👁 『${def.name}』が頭に響く… HP -${def.endTurnSelfDmg}`);
+        addBattlePopup(`呪い -${def.endTurnSelfDmg}`, '#f87171', false);
+      }
+    }
+    // Discard remaining hand
+    while (b.hand.length) b.discardPile.push(b.hand.pop());
+    renderBattleUI();
+
+    setTimeout(() => {
+      if (STATE.hp <= 0) { endBattle(false); triggerEnd(false); return; }
+
+      // Enemy Burn damage at start of enemy turn!
+      if (b.eBurn > 0) {
+        b.enemy.hp = Math.max(0, b.enemy.hp - b.eBurn);
+        addBattlePopup(`炎上 -${b.eBurn}`, '#fb923c', false);
+        battleLog(`🔥 炎上で ${b.enemy.name} に ${b.eBurn} ダメージ！`);
+        b.eBurn = Math.max(0, b.eBurn - 1);
+        if (b.enemy.hp <= 0) {
+          b.enemy.alive = false; STATE.battlesWon++;
+          triggerBattleVfx('die'); renderBattleUI();
+          setTimeout(() => endBattle(true, b.enemy.isBoss), 900);
+          return;
+        }
+      }
+
+      // Enemy Action
+      b.eBlock = 0;
+      const intent = currentIntent();
+      if (b.eStun > 0) {
+        b.eStun--;
+        addBattlePopup('行動不能', '#7dd3fc', false);
+        battleLog(`${b.enemy.name} はスタンして動けない！`);
+      } else {
+        const hitPlayer = (raw) => {
+          let d = raw + b.eBonusAtk;
+          if (b.eWeak > 0) d = Math.floor(d * 0.75);
+          if (b.pVuln > 0) d = Math.floor(d * 1.5);
+          const blk = Math.min(b.block, d);
+          b.block -= blk;
+          const hpLoss = Math.max(0, d - blk);
+          STATE.hp = Math.max(0, STATE.hp - hpLoss);
+          if (hpLoss > 0) { sfx.enemyHit(); triggerBattleVfx('lunge'); flashBattle('rgba(220,38,38,0.58)'); addBattlePopup(`-${hpLoss}`, '#f87171', hpLoss >= 12); }
+          else { sfx.blockClang(); triggerBattleVfx('block'); addBattlePopup('BLOCKED!', '#7dd3fc', false); }
+          return { hpLoss, blk };
+        };
+
+        if (intent.type === 'atk' || intent.type === 'heavy') {
+          const r = hitPlayer(intent.val);
+          battleLog(`${b.enemy.name} の攻撃！${r.blk>0?`ブロック${r.blk}で軽減、`:''}HPに ${r.hpLoss} ダメージ。`);
+        } else if (intent.type === 'multi') {
+          let tot = 0;
+          for (let h = 0; h < intent.hits; h++) tot += hitPlayer(intent.val).hpLoss;
+          battleLog(`${b.enemy.name} の連続攻撃！合計 ${tot} ダメージ。`);
+        } else if (intent.type === 'blk') {
+          b.eBlock += intent.blk; sfx.blockClang(); addBattlePopup(`敵🛡 +${intent.blk}`, '#94a3b8', false);
+          battleLog(`${b.enemy.name} は装甲を展開した（ブロック+${intent.blk}）。`);
+        } else if (intent.type === 'blk_atk') {
+          b.eBlock += intent.blk;
+          const r = hitPlayer(intent.val);
+          battleLog(`${b.enemy.name} は防御しつつ反撃！HPに ${r.hpLoss} ダメージ。`);
+        } else if (intent.type === 'blk_buff') {
+          b.eBlock += intent.blk; b.eBonusAtk += 2; sfx.blockClang(); addBattlePopup('出力上昇!', '#fbbf24', false);
+          battleLog(`${b.enemy.name} は隔壁を展開し、攻撃力を強化した！`);
+        } else if (intent.type === 'debuff_atk') {
+          const r = hitPlayer(intent.val);
+          if (intent.weak) b.pWeak += intent.weak;
+          if (intent.vuln) b.pVuln += intent.vuln;
+          battleLog(`${b.enemy.name} の特殊攻撃！HPに ${r.hpLoss} ダメージ＆状態異常！`);
+        }
+        b.intentIdx++;
+      }
+
+      // Tick down status effects
+      if (b.eWeak > 0) b.eWeak--;
+      if (b.eVuln > 0) b.eVuln--;
+      if (b.pWeak > 0) b.pWeak--;
+      if (b.pVuln > 0) b.pVuln--;
+
+      if (STATE.hp <= 0) {
+        battleLog('主人公は力尽きた……'); renderBattleUI();
+        setTimeout(() => { endBattle(false); triggerEnd(false); }, 900);
+        return;
+      }
+
+      b.busy = false;
+      startPlayerTurn();
+    }, 520);
+  }
+
+  function tryBattleFlee() {
+    const b = STATE.battle;
+    if (!b || b.busy || b.enemy.isBoss) return;
+    if (Math.random() < 0.72) {
+      b.busy = true;
+      const e = b.enemy; e.alert = 0;
+      const bi = (e.pIdx - 1 + e.patrol.length) % e.patrol.length;
+      e.x = e.patrol[bi][0]; e.z = e.patrol[bi][1]; e.pIdx = bi;
+      battleLog('敵の隙を突いて撤退した！');
+      setTimeout(() => endBattle(false), 380);
+    } else {
+      sfx.beep(false);
+      battleLog('退路を塞がれた！');
+    }
+  }
+
+  function endBattle(victory, wasBoss = false) {
+    STATE.battle = null;
+    document.getElementById('battleOverlay').classList.add('hidden');
+    document.getElementById('exploreHeader').classList.remove('hidden');
+    document.getElementById('exploreHud').classList.remove('hidden');
+    document.getElementById('promptWrap').classList.remove('hidden');
+    document.getElementById('minimapWrap').classList.remove('hidden');
+    updateTopHud(); updateZoneAndContext(); updateObjective();
+
+    if (victory && !wasBoss) openCardDraftReward();
+    if (victory && wasBoss) {
+      addStoryLog('第4隔壁守衛を撃破', '暴走していた管理AI端末を破壊した！南・非常階段の扉はもう目の前だ。');
+      showToast('★ 第4隔壁守衛を撃破！すぐ南の非常階段の電気錠を解除して脱出しよう！', 5500);
+    }
+  }
+
+  function openCardDraftReward() {
+    STATE.rewardOpen = true;
+    const picks = shuffle([...DRAFT_POOL]).slice(0, 3);
+    const row = document.getElementById('rewardCardsRow');
+    row.innerHTML = '';
+    picks.forEach(cid => {
+      const el = buildCardEl(cid, { playable: true });
+      el.onclick = () => {
+        addCardToCollection(cid, true);
+        sfx.pickup();
+        STATE.rewardOpen = false;
+        document.getElementById('rewardModal').classList.add('hidden');
+        showToast(`『${CARDS[cid].name}』をデッキに加えた！（[K]で編成変更可能）`, 3200);
+      };
+      row.appendChild(el);
+    });
+    document.getElementById('rewardModal').classList.remove('hidden');
+  }
+
+  function renderBattleUI() {
+    const b = STATE.battle; if (!b) return;
+    const e = b.enemy, intent = currentIntent();
+    document.getElementById('battleTurnTxt').textContent = b.turn;
+    document.getElementById('enemyNameTxt').textContent = e.name;
+    document.getElementById('enemyHpTxt').textContent = `${e.hp}/${e.maxHp}`;
+    document.getElementById('enemyHpBar').style.width = `${(e.hp / e.maxHp) * 100}%`;
+    const eb = document.getElementById('enemyBlockBadge');
+    eb.classList.toggle('hidden', b.eBlock <= 0);
+    eb.textContent = `🛡 ${b.eBlock}`;
+
+    const ib = document.getElementById('enemyIntentBadge');
+    ib.textContent = intent.label;
+    ib.style.borderColor = intent.type === 'heavy' ? '#facc15' : (intent.type === 'stun' ? '#38bdf8' : 'rgba(248,113,113,0.65)');
+
+    const es = [];
+    if (b.eWeak > 0) es.push(`<span style="font-size:10px;padding:1px 6px;border-radius:3px;background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(52,211,153,0.4);">脱力 ${b.eWeak}</span>`);
+    if (b.eVuln > 0) es.push(`<span style="font-size:10px;padding:1px 6px;border-radius:3px;background:rgba(239,68,68,0.25);color:#fca5a5;border:1px solid rgba(248,113,113,0.5);">脆弱 ${b.eVuln}</span>`);
+    if (b.eBurn > 0) es.push(`<span style="font-size:10px;padding:1px 6px;border-radius:3px;background:rgba(249,115,22,0.25);color:#fdba74;border:1px solid rgba(251,146,60,0.5);">炎上 ${b.eBurn}</span>`);
+    if (b.eStun > 0) es.push(`<span style="font-size:10px;padding:1px 6px;border-radius:3px;background:rgba(14,165,233,0.25);color:#7dd3fc;border:1px solid rgba(56,189,248,0.5);">スタン</span>`);
+    document.getElementById('enemyStatusRow').innerHTML = es.join('');
+
+    // Solo Player HUD
+    document.getElementById('energyOrb').textContent = `${b.energy}/${b.maxEnergy}`;
+    document.getElementById('playerBlockTxt').textContent = `🛡 ${b.block}`;
+    document.getElementById('playerHpTxt').textContent = `${STATE.hp}/${STATE.maxHp}`;
+    document.getElementById('playerHpBar').style.width = `${(STATE.hp / STATE.maxHp) * 100}%`;
+    document.getElementById('drawCountTxt').textContent = b.drawPile.length;
+    document.getElementById('discardCountTxt').textContent = b.discardPile.length;
+    document.getElementById('btnEndTurn').disabled = b.busy;
+
+    const ps = [];
+    if (b.pFocus > 0) ps.push(`<span style="font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(245,158,11,0.2);color:#fcd34d;">攻撃+${b.pFocus}</span>`);
+    if (b.pTurnBlock > 0) ps.push(`<span style="font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(14,165,233,0.2);color:#7dd3fc;">毎T防御+${b.pTurnBlock}</span>`);
+    if (b.pWeak > 0) ps.push(`<span style="font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(239,68,68,0.2);color:#fca5a5;">脱力${b.pWeak}</span>`);
+    if (b.pVuln > 0) ps.push(`<span style="font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(239,68,68,0.25);color:#fecaca;">脆弱${b.pVuln}</span>`);
+    document.getElementById('playerStatusRow').innerHTML = ps.join('');
+
+    document.getElementById('battleRelicsStrip').innerHTML = STATE.relics.map(rid =>
+      `<span class="hud-glass" title="${RELICS[rid].name}: ${RELICS[rid].desc}" style="padding:3px 6px;border-radius:4px;font-size:12px;">${RELICS[rid].icon}</span>`
+    ).join('');
+
+    // Render Hand Cards
+    const hc = document.getElementById('handContainer');
+    hc.innerHTML = '';
+    b.hand.forEach((cObj, i) => {
+      const def = CARDS[cObj.id];
+      const canPlay = !b.busy && !def.unplayable && def.cost <= b.energy;
+      const el = buildCardEl(cObj.id, { playable: canPlay, unplayable: !canPlay, keyNum: i + 1 });
+      el.onclick = () => playHandCard(i);
+      hc.appendChild(el);
+    });
+  }
+
+  function renderBattleScene(dt, tSec) {
+    const b = STATE.battle; if (!b) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = battleCanvas.clientWidth || 800, ch = battleCanvas.clientHeight || 600;
+    if (battleCanvas.width !== Math.floor(cw*dpr) || battleCanvas.height !== Math.floor(ch*dpr)) {
+      battleCanvas.width = Math.floor(cw*dpr); battleCanvas.height = Math.floor(ch*dpr);
+    }
+    const g = battleCtx, W = battleCanvas.width, H = battleCanvas.height, a = b.anim;
+    a.hitT = Math.max(0, a.hitT - dt*3.8); a.slashT = Math.max(0, a.slashT - dt*3.4);
+    a.lungeT = Math.max(0, a.lungeT - dt*2.6); a.parryT = Math.max(0, a.parryT - dt*2.4);
+    a.healT = Math.max(0, a.healT - dt*1.8); if (a.dieT > 0) a.dieT = Math.min(1, a.dieT + dt*1.3);
+
+    const zp = b.zone === 'clinic'
+      ? { bg:'#071210', wall:'#182a24', floor:'#12201c', ceil:'#0c1614', lamp:'rgba(130,235,190,' }
+      : b.zone === 'office'
+        ? { bg:'#080b12', wall:'#1d2430', floor:'#141922', ceil:'#0e131b', lamp:'rgba(195,220,245,' }
+        : { bg:'#0a090c', wall:'#222429', floor:'#16171b', ceil:'#101114', lamp:'rgba(235,95,85,' };
+    g.fillStyle = zp.bg; g.fillRect(0, 0, W, H);
+    const vx = W*0.5, vy = H*0.36, bw = W*0.24, bh = H*0.24;
+    const bx0 = vx-bw/2, bx1 = vx+bw/2, by0 = vy-bh/2, by1 = vy+bh/2;
+
+    g.fillStyle = zp.ceil; g.beginPath(); g.moveTo(0,0); g.lineTo(W,0); g.lineTo(bx1,by0); g.lineTo(bx0,by0); g.closePath(); g.fill();
+    g.fillStyle = zp.floor; g.beginPath(); g.moveTo(bx0,by1); g.lineTo(bx1,by1); g.lineTo(W,H); g.lineTo(0,H); g.closePath(); g.fill();
+    g.fillStyle = zp.wall; g.beginPath(); g.moveTo(0,0); g.lineTo(bx0,by0); g.lineTo(bx0,by1); g.lineTo(0,H); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(W,0); g.lineTo(bx1,by0); g.lineTo(bx1,by1); g.lineTo(W,H); g.closePath(); g.fill();
+
+    const flk = (Math.sin(tSec*18)*Math.sin(tSec*41) > 0.72) ? 0.28 : 1;
+    const lg = g.createRadialGradient(vx, by0*0.5, 6, vx, vy, W*0.46);
+    lg.addColorStop(0, `${zp.lamp} ${0.34*flk})`); lg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = lg; g.fillRect(0, 0, W, H);
+
+    const intent = currentIntent();
+    const isHeavy = intent.type === 'heavy';
+    if (isHeavy && a.dieT === 0) {
+      const rg = g.createRadialGradient(vx, vy+H*0.04, 8, vx, vy+H*0.04, H*0.3);
+      rg.addColorStop(0, `rgba(239,68,68,${0.22+0.12*Math.sin(tSec*9)})`); rg.addColorStop(1, 'rgba(239,68,68,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, W, H);
+    }
+
+    // Animated Enemy
+    const baseSz = Math.min(W*0.38, H*0.40);
+    const sc = (1 + Math.sin(a.lungeT*Math.PI)*0.34) * (baseSz/256);
+    const rx = Math.sin(a.hitT*Math.PI*5)*W*0.016*a.hitT, ry = -a.hitT*H*0.014;
+    const dieA = Math.max(0, 1 - a.dieT*1.15);
+
+    g.save();
+    g.globalAlpha = dieA;
+    g.translate(vx + Math.sin(tSec*1.4)*baseSz*0.02 + rx, vy + H*0.05 + Math.sin(tSec*2.5)*baseSz*0.015 + ry + a.dieT*a.dieT*baseSz*0.45);
+    g.scale(sc, sc); g.translate(-128, -128);
+    drawEnemyCharacter(g, b.enemy.kind, tSec, isHeavy, true);
+    if (a.hitT > 0.08) {
+      const hg = g.createRadialGradient(128,120,8,128,120,118);
+      hg.addColorStop(0, a.slashCrit ? `rgba(254,240,138,${a.hitT*0.9})` : `rgba(255,255,255,${a.hitT*0.8})`);
+      hg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = hg; g.beginPath(); g.arc(128,120,118,0,Math.PI*2); g.fill();
+    }
+    g.restore();
+
+    if (a.slashT > 0) {
+      g.save(); g.strokeStyle = a.slashCrit ? `rgba(253,224,71,${a.slashT})` : `rgba(241,245,249,${a.slashT})`;
+      g.lineWidth = (a.slashCrit ? 11 : 6) * a.slashT; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(vx-baseSz*0.4, vy-baseSz*0.2); g.quadraticCurveTo(vx, vy+baseSz*0.06, vx+baseSz*0.42, vy+baseSz*0.28); g.stroke();
+      g.restore();
+    }
+    if (a.parryT > 0) {
+      g.save(); g.strokeStyle = `rgba(56,189,248,${a.parryT})`; g.lineWidth = 7*a.parryT;
+      g.beginPath(); g.arc(vx, vy+H*0.05, baseSz*(0.14+(1-a.parryT)*0.48), 0, Math.PI*2); g.stroke(); g.restore();
+    }
+    if (a.healT > 0) {
+      const hg = g.createLinearGradient(0,H,0,H*0.5); hg.addColorStop(0,`rgba(34,197,94,${a.healT*0.3})`); hg.addColorStop(1,'rgba(34,197,94,0)');
+      g.fillStyle = hg; g.fillRect(0,H*0.5,W,H*0.5);
+    }
+
+    g.fillStyle = 'rgba(226,232,240,0.32)';
+    for (const d of battleDust) { d.x=(d.x+d.vx*dt+1)%1; d.y=(d.y+d.vy*dt+1)%1; g.globalAlpha=d.a; g.beginPath(); g.arc(d.x*W,d.y*H,d.r,0,Math.PI*2); g.fill(); }
+    g.globalAlpha = 1;
+
+    for (let i = b.popups.length - 1; i >= 0; i--) {
+      const p = b.popups[i]; p.life -= dt*1.15; p.y -= dt*0.075;
+      if (p.life <= 0) { b.popups.splice(i, 1); continue; }
+      g.save(); g.globalAlpha = Math.min(1, p.life*1.6);
+      g.font = `900 ${Math.round(Math.min(W,H)*(p.big?0.052:0.036))}px sans-serif`; g.textAlign = 'center';
+      g.lineWidth = 5; g.strokeStyle = 'rgba(2,6,23,0.9)'; g.strokeText(p.text, p.x*W, p.y*H);
+      g.fillStyle = p.color; g.fillText(p.text, p.x*W, p.y*H); g.restore();
+    }
+  }
+
+  // =========================================================================
+  // 9. DECK BUILDER & STORY ARCHIVE UI ([K])
+  // =========================================================================
+  function toggleDeckModal(force = null) {
+    if (!STATE.started || STATE.ended || STATE.battle || STATE.eventOpen || STATE.rewardOpen) return;
+    const next = force !== null ? force : !STATE.deckOpen;
+    STATE.deckOpen = next;
+    if (next) {
+      if (STATE.mapOpen) toggleMap(false);
+      document.getElementById('deckModal').classList.remove('hidden');
+      renderDeckBuilder();
+      renderStoryLogs();
+    } else {
+      document.getElementById('deckModal').classList.add('hidden');
+    }
+  }
+  function renderDeckBuilder() {
+    const active = STATE.collection.filter(c => c.active);
+    const reserve = STATE.collection.filter(c => !c.active);
+    document.getElementById('deckActiveCount').textContent = active.length;
+    document.getElementById('deckRelicsList').innerHTML = STATE.relics.length
+      ? STATE.relics.map(r => `<span style="background:#0f172a;border:1px solid #334155;padding:2px 7px;border-radius:4px;font-size:11px;" title="${RELICS[r].desc}">${RELICS[r].icon} ${RELICS[r].name}</span>`).join('')
+      : '<span style="color:#64748b;font-size:11px;">所持レリックなし</span>';
+
+    const ag = document.getElementById('activeDeckGrid'); ag.innerHTML = '';
+    active.forEach(c => {
+      const def = CARDS[c.id];
+      const el = buildCardEl(c.id, { playable: def.type !== 'curse', badge: def.type === 'curse' ? '外せない' : 'クリックで控えへ' });
+      el.onclick = () => {
+        if (def.type === 'curse') { sfx.beep(false); showToast('呪いカードはデッキから外せない……！', 2200); return; }
+        if (active.length <= 8) { sfx.beep(false); showToast('デッキは最低8枚必要です。', 2000); return; }
+        c.active = false; sfx.beep(true); updateTopHud(); renderDeckBuilder();
+      };
+      ag.appendChild(el);
+    });
+
+    const rg = document.getElementById('reserveDeckGrid'); rg.innerHTML = '';
+    if (!reserve.length) {
+      rg.innerHTML = '<div style="font-size:12px;color:#64748b;">控えカードはありません。</div>';
+    } else {
+      reserve.forEach(c => {
+        const el = buildCardEl(c.id, { playable: true, badge: 'クリックで編成' });
+        el.onclick = () => {
+          if (active.length >= 20) { sfx.beep(false); showToast('デッキ上限は20枚です。', 2000); return; }
+          c.active = true; sfx.beep(true); updateTopHud(); renderDeckBuilder();
+        };
+        rg.appendChild(el);
+      });
+    }
+  }
+  function renderStoryLogs() {
+    document.getElementById('storyLogList').innerHTML = STATE.storyLogs.map(l => `
+      <div style="background:#0b111b;border:1px solid #1e293b;border-left:3px solid #34d399;padding:10px 12px;border-radius:5px;">
+        <div style="font-weight:700;color:#6ee7b7;margin-bottom:4px;">${l.title}</div>
+        <div style="color:#cbd5e1;">${l.body}</div>
+      </div>
+    `).join('');
+  }
+
+  // =========================================================================
+  // 10. HUD, TOASTS, TOOLS & END SCREEN
+  // =========================================================================
+  let toastT = null, soundT = null;
+  function showToast(msg, ms = 3200) {
+    const el = document.getElementById('toastBox'); el.textContent = msg; el.style.opacity = '1';
+    clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = '0'; }, ms);
+  }
+  function showSoundCue(msg) {
+    const el = document.getElementById('soundCueBox'); el.textContent = `🎧 ${msg}`; el.style.opacity = '1';
+    clearTimeout(soundT); soundT = setTimeout(() => { el.style.opacity = '0'; }, 4000);
+  }
+  function renderRelicsBar() {
+    document.getElementById('relicMiniBar').innerHTML = STATE.relics.map(r =>
+      `<span class="hud-glass" title="${RELICS[r].name}: ${RELICS[r].desc}" style="padding:3px 6px;border-radius:4px;font-size:13px;">${RELICS[r].icon}</span>`
+    ).join('');
+  }
+  function updateObjective() {
+    const o = document.getElementById('objectiveTxt');
+    if (!STATE.flags.lobbyRead) o.textContent = 'EVホール北東の『佐伯のタブレット』を読む';
+    else if (!STATE.hasCode && !STATE.hasKeycard) o.textContent = '401ロッカー＆402シュレッダー（西）と413宿直室（東）を探索せよ';
+    else if (!STATE.hasCode) o.textContent = '西オフィス 402経理部のシュレッダーから4桁コードを復元せよ';
+    else if (!STATE.hasKeycard) o.textContent = '東・旧診療棟 413宿直室で『警備カードキー』を入手せよ';
+    else o.textContent = '南・非常階段（中央最南端）の隔壁守衛を突破し脱出せよ！';
+  }
+  function updateTopHud() {
+    const pct = Math.round((STATE.hp / STATE.maxHp) * 100);
+    document.getElementById('soloHpBar').style.width = `${pct}%`;
+    document.getElementById('soloHpBar').style.background = pct > 35 ? '#10b981' : '#ef4444';
+    document.getElementById('soloHpTxt').textContent = `${STATE.hp}/${STATE.maxHp}`;
+    document.getElementById('deckCountTop').textContent = STATE.collection.filter(c => c.active).length;
+    document.getElementById('tapeBtnNum').textContent = STATE.tapes;
+    document.getElementById('glowBtnNum').textContent = STATE.glowsticks;
+    document.getElementById('keyBadgeTop').classList.toggle('hidden', !STATE.hasKeycard);
+    const cb = document.getElementById('codeBadgeTop');
+    cb.classList.toggle('hidden', !STATE.hasCode);
+    if (STATE.hasCode) cb.textContent = `暗号: ${STATE.passcode}`;
+    const fl = document.getElementById('btnFlashlight');
+    fl.classList.toggle('active-on', STATE.flashlightOn);
+    fl.innerHTML = `<span class="keycap">F</span> ライト ${STATE.flashlightOn ? 'ON' : 'OFF'}`;
+    renderRelicsBar();
+  }
+  function updateZoneAndContext() {
+    document.getElementById('zoneReadout').textContent = zoneLabelAt(STATE.x, STATE.z);
+    const btn = document.getElementById('btnContextAction'), lbl = document.getElementById('contextActionLabel');
+    const fx = STATE.x + DX[STATE.dir], fz = STATE.z + DZ[STATE.dir];
+    if (STATE.x === 7 && STATE.z === 13 && STATE.dir === 2) { lbl.textContent = '南・非常階段の電気錠を操作する'; btn.classList.remove('hidden'); return; }
+    const poi = STATE.pois.find(p => (!p.done || p.repeatable) && ((p.x === STATE.x && p.z === STATE.z) || (p.x === fx && p.z === fz)));
+    if (poi) { lbl.textContent = poi.label; btn.classList.remove('hidden'); return; }
+    const dr = STATE.doors[`${fx},${fz}`];
+    if (dr) {
+      lbl.textContent = dr.locked ? (STATE.x > dr.x ? '防火扉の閂を外す' : '防火扉を調べる（施錠）') : (dr.open ? '扉を閉める' : '扉を開ける');
+      btn.classList.remove('hidden'); return;
+    }
+    btn.classList.add('hidden');
+  }
+  function toggleMap(force = null) {
+    if (!STATE.started || STATE.ended || STATE.battle || STATE.eventOpen || STATE.rewardOpen) return;
+    const next = force !== null ? force : !STATE.mapOpen;
+    STATE.mapOpen = next;
+    if (next) {
+      if (STATE.deckOpen) toggleDeckModal(false);
+      document.getElementById('mapModal').classList.remove('hidden');
+      document.getElementById('compassReadout').textContent = DIR_NAMES[STATE.dir];
+      const clues = [];
+      if (STATE.hasCode) clues.push(`解除コード: ${STATE.passcode}`);
+      if (STATE.hasKeycard) clues.push('警備カードキー所持');
+      if (STATE.flags.breakerB_PharmacyOn) clues.push('412薬品庫解錠済');
+      document.getElementById('clueSummaryTxt').textContent = clues.length ? clues.join(' ／ ') : '401・402・404・413を探索しよう';
+      drawFullMap();
+    } else document.getElementById('mapModal').classList.add('hidden');
+  }
+  function triggerEnd(cleared) {
+    STATE.ended = true;
+    const ov = document.getElementById('endOverlay'), b = document.getElementById('endBadge');
+    ov.classList.remove('hidden');
+    if (cleared) {
+      const trueEnd = STATE.flags.story413Choice === 'truth';
+      b.textContent = trueEnd ? 'TRUE ENDING — TRUTH UNCOVERED' : 'ENDING — SURVIVED FLOOR 04';
+      b.style.background = '#022c22'; b.style.color = '#6ee7b7'; b.style.border = '1px solid rgba(16,185,129,0.5)';
+      document.getElementById('endTitle').textContent = trueEnd ? '真相を携えて4階から脱出した！' : '封鎖区画から生還した！';
+      document.getElementById('endDesc').textContent = trueEnd
+        ? '呪いのノイズを抱えながらも第4隔壁守衛を突破し、佐伯が残した『記憶実験の証拠HDD』を外の世界へ持ち出した。あなたが組んだデッキと選択が、このビルの闇を白日の下に晒すことになる。'
+        : '非常階段の重い鉄扉を押し開け、冷たい夜気の中へと逃れた。4階の秘密は端末と共に闇に沈んだが、あなたは確かに生き延びた。';
+    } else {
+      b.textContent = 'EXPLORATION FAILED';
+      b.style.background = '#450a0a'; b.style.color = '#fca5a5'; b.style.border = '1px solid rgba(239,68,68,0.5)';
+      document.getElementById('endTitle').textContent = '4階の暗闇に呑まれた……';
+      document.getElementById('endDesc').textContent = '401ロッカーの『戦術フラッシュライト＆スタンガン』、402シュレッダーのデッキ圧縮、404分電盤の警備弱体化を活かして再挑戦しよう！';
+    }
+    document.getElementById('endStats').innerHTML = `
+      <div>歩数：<strong class="mono">${STATE.steps} 歩</strong></div>
+      <div>撃破数：<strong class="mono" style="color:#fca5a5;">${STATE.battlesWon} 体</strong></div>
+      <div>謎解き達成：<strong class="mono" style="color:#fde047;">${STATE.puzzlesSolved} / 3</strong></div>
+      <div>カード圧縮：<strong class="mono" style="color:#7dd3fc;">${STATE.cardsRemoved} 枚</strong></div>
+      <div>最終デッキ：<strong class="mono">${STATE.collection.filter(c=>c.active).length} 枚</strong></div>
+      <div>レリック：<strong class="mono" style="color:#6ee7b7;">${STATE.relics.length} 個</strong></div>
+    `;
+  }
+
+  // =========================================================================
+  // 11. 3D RENDER LOOP & INPUTS
+  // =========================================================================
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(canvas.clientWidth * dpr);
+    canvas.height = Math.floor(canvas.clientHeight * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resize); resize();
+  function bindMesh(m) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.buf);
+    gl.enableVertexAttribArray(loc.aPos); gl.vertexAttribPointer(loc.aPos,3,gl.FLOAT,false,32,0);
+    gl.enableVertexAttribArray(loc.aNorm); gl.vertexAttribPointer(loc.aNorm,3,gl.FLOAT,false,32,12);
+    gl.enableVertexAttribArray(loc.aUV); gl.vertexAttribPointer(loc.aUV,2,gl.FLOAT,false,32,24);
+  }
+  const lpArr = new Float32Array(30), lcArr = new Float32Array(30), lrArr = new Float32Array(10);
+  let lastT = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; const tSec = now * 0.001;
+
+    if (STATE.battle) { renderBattleScene(dt, tSec); return; }
+
+    if (STATE.moveT < 1) { STATE.moveT = Math.min(1, STATE.moveT + dt/STATE.moveDur); const e = 1-Math.pow(1-STATE.moveT,3); STATE.wx = STATE.fromX+(STATE.toX-STATE.fromX)*e; STATE.wz = STATE.fromZ+(STATE.toZ-STATE.fromZ)*e; STATE.bobPhase += dt*15; }
+    if (STATE.turnT < 1) { STATE.turnT = Math.min(1, STATE.turnT + dt/STATE.turnDur); const e = 1-Math.pow(1-STATE.turnT,3); STATE.yaw = STATE.fromYaw+(STATE.toYaw-STATE.fromYaw)*e; }
+    STATE.lean += (STATE.leanTarget - STATE.lean) * Math.min(1, dt*11);
+    STATE.flashPower += ((STATE.flashlightOn ? 1 : 0) - STATE.flashPower) * Math.min(1, dt*14);
+    for (const k in STATE.doors) STATE.doors[k].angle += (STATE.doors[k].targetAngle - STATE.doors[k].angle) * Math.min(1, dt*8);
+    for (const e of STATE.enemies) if (e.alive) { e.wx += ((e.x+0.5)*CELL - e.wx)*Math.min(1,dt*8); e.wz += ((e.z+0.5)*CELL - e.wz)*Math.min(1,dt*8); }
+
+    const ty = STATE.yaw + STATE.glanceYaw - STATE.lean*0.22;
+    const fx = -Math.sin(ty), fz = -Math.cos(ty), rx = Math.cos(STATE.yaw), rz = -Math.sin(STATE.yaw);
+    const cx = STATE.wx + rx*STATE.lean*0.9, cy = 1.62 + (STATE.moveT<1?Math.sin(STATE.bobPhase)*0.05:Math.sin(tSec*1.4)*0.01) - Math.abs(STATE.lean)*0.06, cz = STATE.wz + rz*STATE.lean*0.9;
+    const p = STATE.glancePitch, roll = -STATE.lean*0.11;
+    const proj = matPersp(Math.PI*0.36, canvas.width/Math.max(1,canvas.height), 0.12, 42);
+    const view = matLook(cx,cy,cz, cx+fx*Math.cos(p),cy+Math.sin(p),cz+fz*Math.cos(p), Math.sin(roll)*rx,Math.cos(roll),Math.sin(roll)*rz);
+
+    const lights = [];
+    for (const fl of fixedLights) {
+      let m = 1; if (fl.flicker > 0 && Math.sin(tSec*11+fl.phase)*Math.sin(tSec*27+fl.phase*2) > 1-fl.flicker*0.55) m = 0.24;
+      lights.push({ x:fl.x, y:fl.y, z:fl.z, c:[fl.col[0]*m,fl.col[1]*m,fl.col[2]*m], r:fl.rad, d2:(fl.x-cx)**2+(fl.z-cz)**2 });
+    }
+    for (const glw of STATE.placedGlows) lights.push({ x:glw.x, y:0.35, z:glw.z, c:[0.22,1.05,0.72], r:7.4, d2:(glw.x-cx)**2+(glw.z-cz)**2 });
+    for (const en of STATE.enemies) if (en.alive) lights.push({ x:en.wx, y:1.65, z:en.wz, c:en.lightCol, r:4.5, d2:(en.wx-cx)**2+(en.wz-cz)**2 });
+    lights.sort((a,b) => a.d2 - b.d2);
+    for (let i = 0; i < 10; i++) {
+      if (i < lights.length) { lpArr[i*3]=lights[i].x; lpArr[i*3+1]=lights[i].y; lpArr[i*3+2]=lights[i].z; lcArr[i*3]=lights[i].c[0]; lcArr[i*3+1]=lights[i].c[1]; lcArr[i*3+2]=lights[i].c[2]; lrArr[i]=lights[i].r; }
+      else lrArr[i] = 0;
+    }
+
+    gl.clearColor(0.028,0.036,0.048,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
+    gl.uniformMatrix4fv(loc.uProj,false,proj); gl.uniformMatrix4fv(loc.uView,false,view);
+    gl.uniform3f(loc.uCam,cx,cy,cz); gl.uniform3f(loc.uFPos,cx+rx*0.22,cy-0.14,cz+rz*0.22);
+    gl.uniform3f(loc.uFDir,fx*Math.cos(p),Math.sin(p)-0.04,fz*Math.cos(p)); gl.uniform1f(loc.uFPow,STATE.flashPower);
+    gl.uniform3fv(loc.uLP,lpArr); gl.uniform3fv(loc.uLC,lcArr); gl.uniform1fv(loc.uLR,lrArr);
+
+    gl.uniformMatrix4fv(loc.uModel,false,I4);
+    for (const k of ['wall_office','wall_utility','wall_clinic','floor_office','floor_utility','floor_clinic','ceiling','lamp_on']) {
+      if (!staticMeshes[k]) continue;
+      gl.uniform1f(loc.uEm, k==='lamp_on'?0.92:0); gl.bindTexture(gl.TEXTURE_2D, TEX[k]); bindMesh(staticMeshes[k]); gl.drawArrays(gl.TRIANGLES,0,staticMeshes[k].count);
+    }
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    bindMesh(UNIT_QUAD);
+    for (const d of staticDecals) { gl.uniform1f(loc.uEm,d.em); gl.bindTexture(gl.TEXTURE_2D,d.tex); gl.uniformMatrix4fv(loc.uModel,false,matTRS(d.x,d.y,d.z,d.ry,d.w,d.h,1)); gl.drawArrays(gl.TRIANGLES,0,UNIT_QUAD.count); }
+    gl.uniform1f(loc.uEm,0.18); gl.bindTexture(gl.TEXTURE_2D,TEX.tape);
+    for (const tp of STATE.placedTapes) { gl.uniformMatrix4fv(loc.uModel,false,matTRS(tp.x,tp.y,tp.z,tp.ry,0.62,0.28,1)); gl.drawArrays(gl.TRIANGLES,0,UNIT_QUAD.count); }
+
+    const transp = [];
+    for (const k in STATE.doors) { const dr=STATE.doors[k]; transp.push({k:'d',dr,d2:((dr.x+0.5)*CELL-cx)**2+((dr.z+0.5)*CELL-cz)**2}); }
+    for (const e of STATE.enemies) if (e.alive) transp.push({k:'e',e,d2:(e.wx-cx)**2+(e.wz-cz)**2});
+    for (const glw of STATE.placedGlows) transp.push({k:'g',glw,d2:(glw.x-cx)**2+(glw.z-cz)**2});
+    for (const po of STATE.pois) if (!po.done && po.id!=='vending') transp.push({k:'p',po,px:(po.x+0.5)*CELL,pz:(po.z+0.5)*CELL,d2:((po.x+0.5)*CELL-cx)**2+((po.z+0.5)*CELL-cz)**2});
+    transp.sort((a,b) => b.d2 - a.d2);
+    gl.depthMask(false);
+    for (const it of transp) {
+      if (it.k==='d') {
+        const dr=it.dr, dw=CELL-0.44, hx=dr.ns?dr.x*CELL+0.22:(dr.x+0.5)*CELL, hz=dr.ns?(dr.z+0.5)*CELL:dr.z*CELL+0.22;
+        gl.uniform1f(loc.uEm,0.02); gl.bindTexture(gl.TEXTURE_2D,dr.type==='d'?TEX.door_office:TEX.door_fire); bindMesh(DOOR_MESH);
+        gl.uniformMatrix4fv(loc.uModel,false,matTRS(hx,0,hz,(dr.ns?0:-Math.PI/2)+dr.angle,dw,2.55,1)); gl.drawArrays(gl.TRIANGLES,0,DOOR_MESH.count);
+      } else if (it.k==='e') {
+        const e=it.e; gl.uniform1f(loc.uEm,0.18); gl.bindTexture(gl.TEXTURE_2D,e.tex); bindMesh(UNIT_QUAD);
+        gl.uniformMatrix4fv(loc.uModel,false,matTRS(e.wx,1.18+Math.sin(tSec*2.6+e.x)*0.04,e.wz,Math.atan2(cx-e.wx,cz-e.wz),1.88,2.35,1)); gl.drawArrays(gl.TRIANGLES,0,UNIT_QUAD.count);
+      } else if (it.k==='g') {
+        gl.uniform1f(loc.uEm,0.95); gl.bindTexture(gl.TEXTURE_2D,TEX.glowstick); bindMesh(UNIT_QUAD);
+        gl.uniformMatrix4fv(loc.uModel,false,matTRS(it.glw.x,0.25,it.glw.z,Math.atan2(cx-it.glw.x,cz-it.glw.z),0.72,0.72,1)); gl.drawArrays(gl.TRIANGLES,0,UNIT_QUAD.count);
+      } else {
+        gl.uniform1f(loc.uEm,0.74); gl.bindTexture(gl.TEXTURE_2D,TEX.poi); bindMesh(UNIT_QUAD);
+        gl.uniformMatrix4fv(loc.uModel,false,matTRS(it.px,0.85+Math.sin(tSec*2.8)*0.05,it.pz,Math.atan2(cx-it.px,cz-it.pz),0.68,0.68,1)); gl.drawArrays(gl.TRIANGLES,0,UNIT_QUAD.count);
+      }
+    }
+    gl.depthMask(true);
+    drawMinimap();
+  }
+
+  // Tools
+  function toggleFlashlight() {
+    if (isModalBlocked()) return;
+    STATE.flashlightOn = !STATE.flashlightOn; sfx.noiseBurst(0.03,2400,3,0.2); revealAroundPlayer(); updateTopHud();
+  }
+  function setLean(v) {
+    if (isModalBlocked()) return;
+    STATE.leanTarget = STATE.leanTarget === v ? 0 : v;
+    const lb = document.getElementById('leanBadge');
+    lb.classList.toggle('hidden', STATE.leanTarget === 0);
+    if (STATE.leanTarget !== 0) lb.firstElementChild.textContent = STATE.leanTarget < 0 ? '◀ 左から覗き込み中' : '右から覗き込み中 ▶';
+    document.getElementById('btnLeanL').classList.toggle('active-green', STATE.leanTarget < 0);
+    document.getElementById('btnLeanR').classList.toggle('active-green', STATE.leanTarget > 0);
+  }
+  function placeTape() {
+    if (isModalBlocked() || STATE.tapes <= 0) return;
+    const fx = STATE.x+DX[STATE.dir], fz = STATE.z+DZ[STATE.dir], cx=(STATE.x+0.5)*CELL, cz=(STATE.z+0.5)*CELL, off=CELL*0.5-0.04;
+    let d = isWall(fx,fz) ? STATE.dir : (isWall(STATE.x+DX[(STATE.dir+3)%4],STATE.z+DZ[(STATE.dir+3)%4]) ? (STATE.dir+3)%4 : (isWall(STATE.x+DX[(STATE.dir+1)%4],STATE.z+DZ[(STATE.dir+1)%4]) ? (STATE.dir+1)%4 : -1));
+    if (d < 0) { showToast('近くにテープを貼れる壁がない。', 1800); return; }
+    let x=cx, z=cz, ry=0;
+    if(d===0){z-=off;ry=0;} else if(d===2){z+=off;ry=Math.PI;} else if(d===1){x+=off;ry=-Math.PI/2;} else{x-=off;ry=Math.PI/2;}
+    STATE.tapes--; STATE.placedTapes.push({ gx:STATE.x, gz:STATE.z, x, y:1.48, z, ry });
+    sfx.noiseBurst(0.14,1800,1.2,0.22,0,'highpass'); updateTopHud(); showToast('壁に養生テープを貼った。', 1800);
+  }
+  function dropGlowstick() {
+    if (isModalBlocked() || STATE.glowsticks <= 0) return;
+    STATE.glowsticks--; STATE.placedGlows.push({ gx:STATE.x, gz:STATE.z, x:(STATE.x+0.5)*CELL, z:(STATE.z+0.5)*CELL });
+    sfx.noiseBurst(0.05,3000,4,0.25); updateTopHud(); showToast('ケミカルライトを足元に落とした。', 1800);
+  }
+
+  // Inputs
+  window.addEventListener('keydown', (ev) => {
+    if (!STATE.started) { if (ev.code==='Enter'||ev.code==='Space') startGame(); return; }
+    if (ev.target && ev.target.tagName === 'INPUT') return;
+    if (ev.code === 'Escape') {
+      if (STATE.mapOpen) toggleMap(false);
+      else if (STATE.deckOpen) toggleDeckModal(false);
+      else if (STATE.eventOpen) closeEventModal();
+      else document.getElementById('helpModal').classList.add('hidden');
+      return;
+    }
+    if (STATE.battle) {
+      if (ev.code === 'Space') { ev.preventDefault(); endPlayerTurn(); return; }
+      const m = ev.code.match(/^Digit([1-8])$/);
+      if (m) playHandCard(+m[1] - 1);
+      return;
+    }
+    if (STATE.eventOpen || STATE.rewardOpen || STATE.ended) return;
+    if (ev.code === 'KeyM') { ev.preventDefault(); toggleMap(); return; }
+    if (ev.code === 'KeyK') { ev.preventDefault(); toggleDeckModal(); return; }
+    if (STATE.mapOpen || STATE.deckOpen) return;
+    switch (ev.code) {
+      case 'KeyW': case 'ArrowUp': ev.preventDefault(); tryMove(0); break;
+      case 'KeyS': case 'ArrowDown': ev.preventDefault(); tryMove(2); break;
+      case 'KeyA': case 'ArrowLeft': ev.preventDefault(); tryTurn(-1); break;
+      case 'KeyD': case 'ArrowRight': ev.preventDefault(); tryTurn(1); break;
+      case 'KeyQ': setLean(-1); break;
+      case 'KeyE': setLean(1); break;
+      case 'KeyF': toggleFlashlight(); break;
+      case 'KeyT': placeTape(); break;
+      case 'KeyG': dropGlowstick(); break;
+      case 'KeyX': performContextAction(); break;
+      case 'Space': case 'Enter': ev.preventDefault(); performContextAction(); break;
+    }
+  });
+
+  // Floating Swipe Cursor (Smartphone Virtual Stick & Mouse Swipe Pad)
+  const swipeEl = document.getElementById('swipeCursor');
+  const swipeKnob = document.getElementById('swipeKnob');
+  const swipeLabel = document.getElementById('swipeLabel');
+  const scDirs = {
+    up: document.getElementById('scUp'),
+    down: document.getElementById('scDown'),
+    left: document.getElementById('scLeft'),
+    right: document.getElementById('scRight'),
+  };
+  const SWIPE_DEAD = 26;
+  const SWIPE_MAX = 42;
+  let swipe = { active: false, id: null, sx: 0, sy: 0, dir: null, startTime: 0, moved: false, timer: null };
+
+  function clearSwipeDirs() {
+    for (const k in scDirs) scDirs[k].classList.remove('lit');
+  }
+  function triggerSwipeStep(dirName) {
+    if (isModalBlocked()) { stopSwipe(); return; }
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {}
+    if (dirName === 'up') tryMove(0);
+    else if (dirName === 'down') tryMove(2);
+    else if (dirName === 'left') tryTurn(-1);
+    else if (dirName === 'right') tryTurn(1);
+  }
+  function setSwipeDir(dirName) {
+    if (swipe.dir === dirName) return;
+    swipe.dir = dirName;
+    clearSwipeDirs();
+    clearInterval(swipe.timer); swipe.timer = null;
+    if (!dirName) {
+      swipeLabel.textContent = 'スワイプ移動';
+      return;
+    }
+    scDirs[dirName].classList.add('lit');
+    const names = { up: '▲ 前進', down: '▼ 後退', left: '↺ 左旋回', right: '↻ 右旋回' };
+    swipeLabel.textContent = names[dirName];
+    triggerSwipeStep(dirName);
+    const intervalMs = (dirName === 'left' || dirName === 'right') ? 260 : 210;
+    swipe.timer = setInterval(() => {
+      if (!swipe.active || swipe.dir !== dirName || isModalBlocked()) { stopSwipe(); return; }
+      triggerSwipeStep(dirName);
+    }, intervalMs);
+  }
+  function stopSwipe(allowTapInteract = false) {
+    if (!swipe.active) return;
+    const wasTap = allowTapInteract && !swipe.moved && (performance.now() - swipe.startTime < 340);
+    swipe.active = false;
+    swipe.id = null;
+    swipe.dir = null;
+    clearInterval(swipe.timer); swipe.timer = null;
+    clearSwipeDirs();
+    swipeEl.classList.remove('active');
+    swipeKnob.style.transform = 'translate(0px, 0px)';
+    if (wasTap && !isModalBlocked()) {
+      const fx = STATE.x + DX[STATE.dir], fz = STATE.z + DZ[STATE.dir];
+      const hasFrontTarget = (STATE.x === 7 && STATE.z === 13 && STATE.dir === 2)
+        || !!STATE.doors[`${fx},${fz}`]
+        || STATE.pois.some(p => (!p.done || p.repeatable) && ((p.x === STATE.x && p.z === STATE.z) || (p.x === fx && p.z === fz)));
+      if (hasFrontTarget) performContextAction();
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (isModalBlocked()) return;
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
+    swipe.active = true;
+    swipe.id = e.pointerId;
+    swipe.sx = e.clientX; swipe.sy = e.clientY;
+    swipe.dir = null;
+    swipe.moved = false;
+    swipe.startTime = performance.now();
+    swipeEl.style.left = `${lx}px`;
+    swipeEl.style.top = `${ly}px`;
+    swipeKnob.style.transform = 'translate(0px, 0px)';
+    swipeLabel.textContent = 'スワイプ移動';
+    swipeEl.classList.add('active');
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!swipe.active || e.pointerId !== swipe.id) return;
+    const dx = e.clientX - swipe.sx, dy = e.clientY - swipe.sy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 12) swipe.moved = true;
+    const clamp = Math.min(dist, SWIPE_MAX);
+    const ang = Math.atan2(dy, dx);
+    swipeKnob.style.transform = `translate(${Math.cos(ang) * clamp}px, ${Math.sin(ang) * clamp}px)`;
+    if (dist < SWIPE_DEAD) {
+      setSwipeDir(null);
+    } else if (Math.abs(dy) >= Math.abs(dx)) {
+      setSwipeDir(dy < 0 ? 'up' : 'down');
+    } else {
+      setSwipeDir(dx < 0 ? 'left' : 'right');
+    }
+  });
+  canvas.addEventListener('pointerup', (e) => { if (e.pointerId === swipe.id) stopSwipe(true); });
+  canvas.addEventListener('pointercancel', () => stopSwipe(false));
+  window.addEventListener('blur', () => stopSwipe(false));
+
+  // Wire UI buttons
+  document.getElementById('btnFwd').onclick = () => tryMove(0);
+  document.getElementById('btnBack').onclick = () => tryMove(2);
+  document.getElementById('btnTurnL').onclick = () => tryTurn(-1);
+  document.getElementById('btnTurnR').onclick = () => tryTurn(1);
+  document.getElementById('btnWait').onclick = () => { if (!isModalBlocked()) { showToast('耳を澄ませた……', 1600); advanceEnemies(1, false, true); } };
+  document.getElementById('btnInteractPad').onclick = performContextAction;
+  document.getElementById('btnContextAction').onclick = performContextAction;
+  document.getElementById('btnFlashlight').onclick = toggleFlashlight;
+  document.getElementById('btnLeanL').onclick = () => setLean(-1);
+  document.getElementById('btnLeanR').onclick = () => setLean(1);
+  document.getElementById('btnTape').onclick = placeTape;
+  document.getElementById('btnGlow').onclick = dropGlowstick;
+  document.getElementById('btnMap').onclick = () => toggleMap();
+  document.getElementById('minimapCard').onclick = () => toggleMap();
+  document.getElementById('btnCloseMap').onclick = () => toggleMap(false);
+  document.getElementById('btnClearMarks').onclick = () => { STATE.mapMarks = {}; drawFullMap(); };
+  document.getElementById('btnDeck').onclick = () => toggleDeckModal();
+  document.getElementById('btnDeckTop').onclick = () => toggleDeckModal();
+  document.getElementById('btnCloseDeck').onclick = () => toggleDeckModal(false);
+  document.getElementById('tabDeckBtn').onclick = () => {
+    document.getElementById('tabDeckBtn').classList.add('active-sky'); document.getElementById('tabStoryBtn').classList.remove('active-sky');
+    document.getElementById('deckTabBody').classList.remove('hidden'); document.getElementById('storyTabBody').classList.add('hidden');
+  };
+  document.getElementById('tabStoryBtn').onclick = () => {
+    document.getElementById('tabStoryBtn').classList.add('active-sky'); document.getElementById('tabDeckBtn').classList.remove('active-sky');
+    document.getElementById('storyTabBody').classList.remove('hidden'); document.getElementById('deckTabBody').classList.add('hidden');
+    renderStoryLogs();
+  };
+  document.getElementById('btnCloseEvent').onclick = closeEventModal;
+  document.getElementById('btnEndTurn').onclick = endPlayerTurn;
+  document.getElementById('btnBattleFlee').onclick = tryBattleFlee;
+  document.getElementById('btnSkipReward').onclick = () => { STATE.rewardOpen = false; document.getElementById('rewardModal').classList.add('hidden'); };
+  document.getElementById('btnAudio').onclick = () => { sfx.init(); sfx.setEnabled(!sfx.enabled); document.getElementById('btnAudio').textContent = sfx.enabled ? '音声: ON' : '音声: OFF'; };
+  document.getElementById('btnHelp').onclick = () => document.getElementById('helpModal').classList.remove('hidden');
+  document.getElementById('btnCloseHelp').onclick = () => document.getElementById('helpModal').classList.add('hidden');
+
+  const gameRoot = document.getElementById('gameRoot');
+  gameRoot.addEventListener('pointerdown', (e) => { if (e.target.tagName !== 'INPUT') gameRoot.focus({ preventScroll: true }); });
+
+  function startGame() {
+    sfx.init();
+    STATE.started = true;
+    document.getElementById('titleOverlay').classList.add('hidden');
+    gameRoot.focus({ preventScroll: true });
+    revealAroundPlayer(); updateTopHud(); updateZoneAndContext(); updateObjective();
+    showToast('北エレベーターホールから単独探索開始。まずは北東（後ろ右側）の『佐伯のタブレット』を調べてみよう。', 6000);
+  }
+  document.getElementById('btnStartGame').onclick = startGame;
+  document.getElementById('btnRestart').onclick = () => {
+    STATE = createInitialState(); STATE.started = true; revealAroundPlayer();
+    document.getElementById('endOverlay').classList.add('hidden');
+    document.getElementById('exploreHeader').classList.remove('hidden');
+    document.getElementById('exploreHud').classList.remove('hidden');
+    document.getElementById('minimapWrap').classList.remove('hidden');
+    updateTopHud(); updateZoneAndContext(); updateObjective();
+    showToast('CASE 04 の探索を再開した。', 3000);
+  };
+
+  updateTopHud(); updateZoneAndContext(); updateObjective(); drawMinimap();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
